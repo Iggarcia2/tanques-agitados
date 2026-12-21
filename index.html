@@ -1,0 +1,2047 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Predimensionamiento interactivo de tanques agitados: geometría, bafles, agitador, fluido, potencia, tiempo de mezcla, sólidos, gas y simulación visual de mezcla. Un solo archivo HTML.">
+<meta name="theme-color" content="#0b4f78">
+<title>Tanques agitados — predimensionamiento interactivo</title>
+<style>
+:root{
+  --bg:#f3f6f9; --panel:#fff; --ink:#18222d; --mut:#5b6b7a; --line:#d5dde5; --pri:#0b4f78; --pri2:#1b78ad; --acc:#e0791a;
+  --ok:#1f8a4c; --warn:#a86400; --err:#b3261e; --info:#1b5fa8; --okbg:#e8f5ec; --warnbg:#fff4e0; --errbg:#fdecea; --infobg:#e8f0fb;
+  --r:10px; --fs:15px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs)/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+h1,h2,h3{margin:0;line-height:1.2}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #7bb6e0;outline-offset:1px}
+[hidden]{display:none!important}
+
+/* ---- cabecera y aviso ---- */
+.top{background:var(--pri);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+.top h1{font-size:1.15rem;font-weight:650;letter-spacing:.1px}
+.top .sub{font-size:.82rem;opacity:.85}
+.disc{background:#fff4e0;color:#5a3a00;border-bottom:1px solid #f0d9a8;padding:7px 16px;font-size:.85rem}
+.sumbar{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);display:flex;gap:6px;padding:6px 12px;overflow-x:auto;box-shadow:0 1px 4px rgba(0,0,0,.06);-webkit-overflow-scrolling:touch}
+.sumbar .it{flex:0 0 auto;border:1px solid var(--line);border-radius:8px;padding:3px 9px;background:#fafcfe;white-space:nowrap;font-size:.82rem}
+.sumbar .it b{font-size:.95rem;font-variant-numeric:tabular-nums}
+.sumbar .it.warn{background:var(--warnbg);border-color:#ecc983}
+.sumbar .it.err{background:var(--errbg);border-color:#eaa7a1}
+.sumbar .it small{color:var(--mut)}
+
+/* ---- disposición ---- */
+.layout{display:grid;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+@media(min-width:1100px){
+  .layout{grid-template-columns:minmax(350px,410px) minmax(0,1fr);align-items:start}
+  .col-in{position:sticky;top:52px;max-height:calc(100vh - 62px);overflow:auto;padding-right:4px}
+}
+.col-out{display:grid;gap:14px;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-width:0}
+.panel>h2{font-size:1.02rem;margin-bottom:8px;color:var(--pri);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.panel>h2 .tag{font-size:.72rem;font-weight:600;color:#6a4a00;background:#ffe9b8;border-radius:20px;padding:1px 8px}
+
+/* ---- entradas ---- */
+details.sec{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-bottom:10px}
+details.sec>summary{cursor:pointer;padding:10px 14px;font-weight:650;color:var(--pri);list-style:none;display:flex;align-items:center;gap:8px;min-height:44px}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::before{content:"▸";transition:transform .15s;display:inline-block}
+details.sec[open]>summary::before{transform:rotate(90deg)}
+details.sec .body{padding:2px 14px 12px;display:grid;gap:9px}
+.fld{display:grid;gap:3px}
+.fld>label,.fld>.lb{font-size:.82rem;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+.fld .row{display:flex;gap:8px;align-items:center}
+.fld input[type=text],.fld select{width:100%;min-height:40px;border:1px solid #b8c4d0;border-radius:8px;padding:6px 9px;background:#fff}
+.fld input[type=text]{font-variant-numeric:tabular-nums}
+.fld input.bad{border-color:var(--err);background:#fff6f5}
+.fld .u{min-width:42px;font-size:.82rem;color:var(--mut)}
+.fld input[type=range]{width:100%;accent-color:var(--pri2)}
+.fld .help{font-size:.76rem;color:var(--mut)}
+.fld .err{font-size:.76rem;color:var(--err)}
+.fld.chk label{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:.92rem;min-height:36px;cursor:pointer}
+.fld.chk input{width:20px;height:20px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.note-box{font-size:.8rem;background:#f1f5f9;border-radius:8px;padding:6px 9px;color:#33414f}
+hr.sep{border:0;border-top:1px dashed var(--line);margin:4px 0}
+.ro{display:flex;justify-content:space-between;font-size:.85rem;background:#f1f5f9;border-radius:8px;padding:5px 9px}
+
+/* ---- botones ---- */
+.btn{border:1px solid #9fb3c4;background:#fff;border-radius:8px;padding:7px 12px;min-height:40px;cursor:pointer;font-size:.88rem;display:inline-flex;align-items:center;gap:6px;justify-content:center}
+.btn:hover{background:#eef4f9}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn.pri:hover{background:#0a3f60}
+.btn.acc{background:var(--acc);color:#fff;border-color:#c0650f}
+.btn.acc:hover{background:#c96b12}
+.btn.on{background:#fff0d8;border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.btn.sm{min-height:32px;padding:3px 9px;font-size:.8rem}
+.tools{display:flex;flex-wrap:wrap;gap:6px}
+.seg{display:inline-flex;border:1px solid #9fb3c4;border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:6px 12px;min-height:40px;cursor:pointer;border-right:1px solid #cdd8e2}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--pri);color:#fff}
+
+/* ---- dibujo ---- */
+.viz{display:grid;gap:10px}
+@media(min-width:760px){.viz{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}}
+.vwrap{border:1px solid var(--line);border-radius:8px;background:#fbfdff;padding:4px;position:relative}
+.vwrap h3{font-size:.8rem;color:var(--mut);font-weight:600;margin:2px 4px}
+.vbox{position:relative;margin:0 auto;max-width:100%}
+.vbox svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:visible}
+.vbox canvas{position:absolute;pointer-events:none;image-rendering:auto;display:none}
+.vbox.pick{cursor:crosshair;outline:2px dashed var(--acc);outline-offset:-2px}
+.vtools{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.84rem;align-items:center;margin-top:4px}
+.vtools label{display:flex;align-items:center;gap:6px;min-height:32px;cursor:pointer}
+.legend-note{font-size:.76rem;color:var(--mut);font-style:italic}
+
+/* clases del SVG */
+.tank-fill{fill:#f6f9fb}
+.liq{fill:#b9dcf2}
+.liq2{fill:#cfe7f7}
+.tank-wall{fill:none;stroke:#26384a;stroke-width:3;stroke-linejoin:round}
+.surf{stroke:#1b78ad;stroke-width:1.6;stroke-dasharray:6 3}
+.bf{fill:#36495b;stroke:#1d2b38;stroke-width:.8}
+.bf-back{fill:#36495b;opacity:.28}
+.motor{fill:#6c7a89;stroke:#3c4753}.motor2{fill:#55606b}
+.shaft{fill:#55606b}
+.imp-f{fill:#e08a2e;stroke:#7a4310;stroke-width:1;stroke-linejoin:round}
+.imp-b{fill:#f1c795;stroke:#a06a2c;stroke-width:.8;stroke-linejoin:round}
+.imp-hub{fill:#cf7619;stroke:#7a4310}
+.imp-disc{fill:#f4d6b3;stroke:#a06a2c;opacity:.85}
+.imp-ring{fill:none;stroke:#a06a2c;stroke-dasharray:4 3}
+.imp-line{stroke:#c9731b;fill:none;stroke-linecap:round}
+.imp-line.back{opacity:.35}
+.imp-f.bad,.imp-b.bad{fill:#e45b52;stroke:#8c1b14}
+.imp-line.bad,.imp-ring.bad{stroke:#d33b30}
+.dim{stroke:#4a5968;stroke-width:1;fill:none}
+.dimf{fill:#4a5968}
+.dimtxt{fill:#17222d;font-family:system-ui,Arial,sans-serif;paint-order:stroke;stroke:#fff;stroke-width:3.2px;stroke-linejoin:round}
+.flow{fill:none;stroke:#0b6aa0;stroke-width:1.4;stroke-dasharray:5 3;opacity:.85}
+.flowf{fill:#0b6aa0}
+.inj{fill:#fff;stroke:#c0392b;stroke-width:2}
+
+/* ---- simulación ---- */
+.mix{display:grid;gap:10px}
+.mxpos{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.84rem;color:var(--mut)}
+.mxpos input{width:96px;min-height:36px;border:1px solid #b8c4d0;border-radius:8px;padding:4px 8px;font-variant-numeric:tabular-nums}
+.mix-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scale{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--mut);flex-wrap:wrap}
+.scale .bar{height:12px;width:200px;max-width:50vw;border-radius:6px;border:1px solid #9fb3c4}
+.mix-grid{display:grid;gap:12px}
+@media(min-width:760px){.mix-grid{grid-template-columns:1fr 1fr}}
+.stat{display:flex;flex-wrap:wrap;gap:8px}
+.stat .it{border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:#fafcfe;min-width:120px}
+.stat .it .k{font-size:.74rem;color:var(--mut)}.stat .it .v{font-size:1.15rem;font-weight:650;font-variant-numeric:tabular-nums}
+table.t{width:100%;border-collapse:collapse;font-size:.86rem}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+table.t th{font-weight:600;color:var(--mut);font-size:.78rem}
+table.t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chart{width:100%;height:auto;display:block}
+.chart text{font-family:system-ui,Arial,sans-serif;font-size:11px;fill:#33414f}
+.chart .ax{stroke:#8896a4;stroke-width:1;fill:none}.chart .gr{stroke:#e2e8ee;stroke-width:1}
+.chart .ln{fill:none;stroke:#0b4f78;stroke-width:2.2}.chart .ln.dash{stroke-dasharray:6 4;stroke:#6f8ba3}
+.chart .ln.acc{stroke:var(--acc)}
+.chart .pt{fill:var(--acc);stroke:#fff;stroke-width:2}
+.chart .mk{stroke:#aa3b2e;stroke-dasharray:3 3;stroke-width:1}
+.chart .halo{paint-order:stroke;stroke:#fff;stroke-width:3px}
+
+/* ---- alertas ---- */
+.alerts{display:grid;gap:6px}
+.al{border-radius:8px;padding:7px 10px 7px 34px;position:relative;font-size:.88rem;border:1px solid}
+.al::before{position:absolute;left:10px;top:6px;font-weight:700}
+.al.error{background:var(--errbg);border-color:#eaa7a1;color:#6b1812}.al.error::before{content:"⛔"}
+.al.warn{background:var(--warnbg);border-color:#ecc983;color:#5a3a00}.al.warn::before{content:"⚠"}
+.al.info{background:var(--infobg);border-color:#b8cdee;color:#133e73}.al.info::before{content:"ⓘ"}
+.al.ok{background:var(--okbg);border-color:#a9d8b9;color:#14502d}.al.ok::before{content:"✔"}
+
+/* ---- resultados ---- */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.card{border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fff;display:grid;gap:2px;align-content:start;min-width:0}
+.card .k{font-size:.78rem;color:var(--mut);display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.card .v{font-size:1.38rem;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.card .v small{font-size:.8rem;font-weight:500;color:var(--mut)}
+.card .s2{font-size:.78rem;color:var(--mut)}
+.card .badge{font-size:.72rem;font-weight:600;border-radius:20px;padding:1px 8px;justify-self:start}
+.card.st-approx{border-color:#ecc983;background:#fffaf0}.card.st-approx .badge{background:#ffe9b8;color:#6a4a00}
+.card.st-oor{border-color:#eaa7a1;background:#fff6f5}.card.st-oor .badge{background:#f9d0cc;color:#7b1c14}
+.card.st-none{border-color:#c5ccd4;background:#f4f6f8}.card.st-none .badge{background:#dfe4e9;color:#34424f}.card.st-none .v{color:#7b8896}
+.card details{font-size:.78rem;color:#33414f}.card details summary{cursor:pointer;color:var(--pri2)}
+.card details ul{margin:4px 0 0;padding-left:16px}
+.card a.src{align-self:flex-start;height:fit-content;line-height:1.35;font-size:.72rem;color:var(--pri2);text-decoration:none;border:1px solid #c6d6e3;border-radius:4px;padding:0 5px}
+.reg{font-size:.72rem;background:#e3eef7;border-radius:20px;padding:1px 8px;color:#134a73}
+h3.grp{font-size:.88rem;color:var(--mut);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+
+/* ---- comparación / fuentes ---- */
+.cmp-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.cmp-ctl .fld{min-width:160px}
+.minis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.minis .m{border:1px solid var(--line);border-radius:8px;padding:4px;background:#fbfdff}
+.minis .m h4{margin:2px 4px;font-size:.8rem;color:var(--mut)}
+.saved{display:grid;gap:5px;margin-top:8px}
+.saved .row{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:.86rem}
+.saved .row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td.better{background:#e8f5ec}td.worse{background:#fff4e0}
+.src-item{border:1px solid var(--line);border-radius:8px;padding:8px 11px;margin-bottom:8px;font-size:.84rem}
+.src-item:target{outline:3px solid #7bb6e0}
+.src-item h4{margin:0 0 3px;font-size:.92rem;color:var(--pri)}
+.src-item dl{margin:0;display:grid;grid-template-columns:90px 1fr;gap:2px 8px}
+.src-item dt{color:var(--mut)}.src-item dd{margin:0;overflow-wrap:anywhere}
+.src-item code{background:#eef3f7;border-radius:4px;padding:0 4px;font-size:.84em}
+.vtag{display:inline-block;border-radius:20px;padding:0 8px;font-size:.74rem;font-weight:600}
+.vtag.sec{background:#e1f2e6;color:#14502d}.vtag.tip{background:#ffe9b8;color:#6a4a00}.vtag.app{background:#e3e8f6;color:#24345f}.vtag.usr{background:#eee;color:#333}
+.chk-ok{color:var(--ok);font-weight:700}.chk-bad{color:var(--err);font-weight:700}
+footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
+.fab{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none}
+@media(max-width:1099px){.fab{display:inline-flex}}
+.toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#18222d;color:#fff;border-radius:8px;padding:8px 14px;font-size:.86rem;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{.col-in,.sumbar,.fab,.vtools,.tools{display:none!important}.layout{display:block}.panel{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Tanques agitados — predimensionamiento interactivo</h1>
+  <span class="sub">Geometría · bafles · agitador · fluido · potencia · tiempo de mezcla · sólidos · gas</span>
+</header>
+<div class="disc" role="note"><b>Herramienta de predimensionamiento.</b> Los resultados son estimaciones con correlaciones de bibliografía y <b>no reemplazan la verificación del fabricante ni de un especialista</b>. Cada resultado muestra su fuente y rango de validez.</div>
+<div id="sumbar" class="sumbar" aria-live="polite"></div>
+<main class="layout">
+  <section id="inputs" class="col-in" aria-label="Datos de entrada"></section>
+  <section class="col-out">
+    <div id="alerts" class="alerts" role="status" aria-live="polite"></div>
+    <div class="panel" id="vizpanel">
+      <h2>Dibujo a escala <span class="tag">Esquemático, no es CFD</span></h2>
+      <div class="viz">
+        <div class="vwrap"><h3>Vista lateral (corte por el eje)</h3><div id="sideBox" class="vbox"><svg id="svgBelow" role="img" aria-label="Vista lateral del tanque agitado, en corte"></svg><canvas id="tracer"></canvas><svg id="svgAbove" aria-hidden="true"></svg></div></div>
+        <div class="vwrap"><h3>Vista superior</h3><div id="topBox" class="vbox"><svg id="svgTop" role="img" aria-label="Vista superior del tanque agitado"></svg></div></div>
+      </div>
+      <div class="vtools">
+        <label><input type="checkbox" id="optFlow" checked> Patrón de flujo (esquemático)</label>
+        <label><input type="checkbox" id="optDims" checked> Cotas</label>
+        <label><input type="checkbox" id="optSpin" checked> Girar agitador</label>
+        <span class="legend-note" id="flowNote"></span>
+      </div>
+      <div id="mixbar" class="mix" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px"></div>
+    </div>
+    <div class="panel" id="mixpanel">
+      <h2>Mezcla: curva de homogeneidad y tiempos <span class="tag">Visualización aproximada, no es CFD</span></h2>
+      <div id="mixui" class="mix"></div>
+    </div>
+    <div class="panel" id="respanel"><h2>Resultados</h2><div id="results"></div></div>
+    <div class="panel"><h2>Potencia en función de las RPM</h2><div id="chartP"></div></div>
+    <div class="panel"><h2>Guardar y comparar configuraciones</h2><div id="compare"></div></div>
+    <div class="panel" id="srcpanel"><h2>Fuentes y rangos de validez</h2><div id="sources"></div></div>
+    <div class="panel"><h2>Verificación del ejemplo de apertura</h2><div id="selfcheck"></div></div>
+  </section>
+</main>
+<footer>Predimensionamiento: no reemplaza la verificación del fabricante ni de un especialista. · Licencia MIT · Los datos se guardan sólo en su navegador.</footer>
+<button class="btn pri fab" id="fab" type="button" aria-label="Ir al dibujo">↑ Dibujo</button>
+<div class="toast" id="toast" role="status"></div>
+<script id="core">
+/* ====================================================================
+   MOTOR DE CÁLCULO (sin DOM) — todo en SI. N en rev/s.
+   Cada resultado lleva un estado:
+     ok     = dentro del rango documentado de la correlación
+     approx = aproximación (se modificó la geometría de referencia, interpolación, etc.)
+     oor    = "Estimación fuera de rango" (extrapolación o cota)
+     none   = "Sin correlación disponible"
+   ==================================================================== */
+(function (root) {
+'use strict';
+const G = 9.80665, PI = Math.PI;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const ST = { ok: 0, approx: 1, oor: 2, none: 3 }, STN = ['ok', 'approx', 'oor', 'none'];
+function worst() { let m = 0; for (const s of arguments) if (s != null) m = Math.max(m, ST[s]); return STN[m]; }
+const r4 = x => Math.round(x * 1e4) / 1e4;
+const r3 = x => Math.round(x * 1e3) / 1e3;
+
+/* ---------- formato numérico (coma decimal) ---------- */
+function fnum(v, sig) {
+  if (v == null || !isFinite(v)) return '—';
+  sig = sig || 3;
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e5 || a < 1e-3) {
+    const e = Math.floor(Math.log10(a)), m = v / Math.pow(10, e);
+    const sup = String(e).replace(/-/g, '⁻').replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]);
+    return m.toFixed(sig - 1).replace('.', ',') + '·10' + sup;
+  }
+  const dec = Math.max(0, sig - 1 - Math.floor(Math.log10(a)));
+  let s = v.toFixed(Math.min(dec, 6));
+  let [i, d] = s.split('.');
+  i = i.replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+  return d ? i + ',' + d : i;
+}
+
+/* ---------- interpolación en tablas ---------- */
+function lerpTab(tab, x) {
+  const n = tab.length;
+  if (x <= tab[0][0]) return { v: tab[0][1], inside: x >= tab[0][0] - 1e-9 };
+  if (x >= tab[n - 1][0]) return { v: tab[n - 1][1], inside: x <= tab[n - 1][0] + 1e-9 };
+  for (let i = 0; i < n - 1; i++) if (x <= tab[i + 1][0]) {
+    const t = (x - tab[i][0]) / (tab[i + 1][0] - tab[i][0]);
+    return { v: tab[i][1] + t * (tab[i + 1][1] - tab[i][1]), inside: true };
+  }
+}
+function linExt(p0, p1, x) { // recta por dos puntos (con extrapolación)
+  return p0[1] + (p1[1] - p0[1]) * (x - p0[0]) / (p1[0] - p0[0]);
+}
+
+/* ---------- catálogo de agitadores ---------- */
+const IMP = {
+  rushton: { name: 'Rushton (disco, palas planas)', flow: 'radial', dtHab: [0.3, 0.5], dtVal: [0.25, 0.5] },
+  pbt: { name: 'Palas inclinadas (PBT)', flow: 'axial', dtHab: [0.3, 0.6], dtVal: [0.25, 0.5] },
+  paddle: { name: 'Palas planas (paleta)', flow: 'radial', dtHab: [0.5, 0.8], dtVal: [0.3, 0.9] },
+  marine: { name: 'Hélice marina', flow: 'axial', dtHab: [0.1, 0.4], dtVal: null },
+  hydro: { name: 'Hidrofoil (angosto)', flow: 'axial', dtHab: [0.25, 0.5], dtVal: [0.25, 0.5] },
+  anchor: { name: 'Ancla', flow: 'tangential', dtHab: [0.85, 0.99], dtVal: null },
+  ribbon: { name: 'Cinta helicoidal', flow: 'axial', dtHab: [0.85, 0.99], dtVal: null }
+};
+const IMP_ORDER = ['rushton', 'pbt', 'paddle', 'marine', 'hydro', 'anchor', 'ribbon'];
+const DT_DEFAULT = { rushton: 1 / 3, pbt: 1 / 3, paddle: 0.6, marine: 0.25, hydro: 0.35, anchor: 0.95, ribbon: 0.95 };
+
+function impDefaults(type, D, Teq, H) {
+  const b = { nb: 4, W: r4(D / 5), theta: 45, pitch: 1, dh: r4(D * 0.15), h: r4(0.8 * H) };
+  switch (type) {
+    case 'rushton': Object.assign(b, { nb: 6, dh: r4(D / 2), theta: 90 }); break;
+    case 'paddle': Object.assign(b, { nb: 2, W: r4(D / 4), dh: r4(D * 0.1), theta: 90 }); break;
+    case 'marine': Object.assign(b, { nb: 3, W: r4(D * 0.3), dh: r4(D * 0.2), pitch: 1 }); break;
+    case 'hydro': Object.assign(b, { nb: 3, W: r4(D * 0.25), dh: r4(D * 0.2), theta: 20 }); break;
+    case 'anchor': Object.assign(b, { nb: 2, W: r4(D / 12), dh: 0 }); break;
+    case 'ribbon': Object.assign(b, { nb: 1, W: r4(D / 10), dh: 0, pitch: 1 }); break;
+  }
+  b.t = r4(b.W / 10);
+  b.L = r4(Math.max(0.001, (D - b.dh) / 2));
+  b.C = (type === 'anchor' || type === 'ribbon') ? r4(b.h / 2 + 0.02 * Teq) : r4(Teq / 3);
+  return b;
+}
+
+/* ---------- fluidos (valores típicos aproximados, editables) ---------- */
+const FLUIDS = {
+  agua: { label: 'Agua 20 °C', rho: 998.2, mu: 0.001002 },
+  aceite: { label: 'Aceite de girasol 20 °C (valores típicos)', rho: 919, mu: 0.065 },
+  glicerina: { label: 'Glicerina pura 20 °C', rho: 1261, mu: 1.41 },
+  jarabe: { label: 'Jarabe de sacarosa 70 % p/p, 20 °C', rho: 1347, mu: 0.48 }
+};
+
+/* ---------- configuración por defecto (el ejemplo pedido) ---------- */
+function defaultConfig() {
+  const D = 0.67, T = 2, H = 2;
+  const d = impDefaults('pbt', D, T, H);
+  return {
+    name: 'Ejemplo',
+    tank: { shape: 'cyl', T: T, L: 2, W: 2, bottom: 'flat', coneAngle: 45, Ht: 2.5, H: H },
+    baffles: { on: true, n: 4, w: 0.2, len: 2, gap: 0, bd: 0 },
+    imp: Object.assign({ type: 'pbt', D: D, nImp: 1, spacing: 0.67, rpm: 90, dir: 'cw',
+      NpOv: null, KpOv: null, NqOv: null, NpUnb: null, SOv: null }, d),
+    fluid: { preset: 'agua', rho: FLUIDS.agua.rho, mu: FLUIDS.agua.mu,
+      solids: { on: false, rhoS: 2650, dp: 200, X: 5 },
+      gas: { on: false, Qh: 30, coal: true } },
+    motor: { eff: 0.9, margin: 0.2 }
+  };
+}
+
+/* ---------- geometría del tanque ---------- */
+function tankGeom(tk) {
+  if (tk.shape === 'rect') {
+    const A = tk.L * tk.W, Teq = 2 * Math.sqrt(A / PI);
+    return { shape: 'rect', hb: 0, A, Teq, Wd: tk.L, Dp: tk.W, Rb: Math.min(tk.L, tk.W) / 2,
+      rAt: () => tk.L / 2, bottomZ: () => 0, Vof: h => A * clamp(h, 0, tk.Ht), Vtot: A * tk.Ht };
+  }
+  const R = tk.T / 2, T = tk.T;
+  let hb = 0, r2 = null;
+  if (tk.bottom === 'hemi') { hb = R; r2 = z => 2 * R * z - z * z; }
+  else if (tk.bottom === 'cone') {
+    const ta = Math.tan(clamp(tk.coneAngle, 5, 85) * PI / 180); hb = R * ta; r2 = z => { const r = z / ta; return r * r; };
+  } else if (tk.bottom === 'tori') {
+    const Rc = T, rk = 0.1 * T;                       // DIN 28011 (Klöpper): R_corona = D, r_nudillo = 0,1·D
+    hb = Rc - Math.sqrt((Rc - rk) ** 2 - (R - rk) ** 2);
+    const zj = Rc + Rc * (hb - Rc) / (Rc - rk);
+    r2 = z => {
+      if (z <= zj) return 2 * Rc * z - z * z;
+      const d = hb - z, q = rk * rk - d * d, r = (R - rk) + Math.sqrt(Math.max(0, q)); return r * r;
+    };
+  }
+  const rAt = z => (hb <= 0 || z >= hb) ? R : Math.sqrt(Math.max(0, r2(clamp(z, 0, hb))));
+  function Vof(h) {
+    h = clamp(h, 0, tk.Ht); if (h <= 0) return 0;
+    let v = 0;
+    if (hb > 0) {
+      const top = Math.min(h, hb), n = 600, dz = top / n;
+      for (let i = 0; i < n; i++) v += PI * r2((i + 0.5) * dz) * dz;     // regla del punto medio
+    }
+    if (h > hb) v += PI * R * R * (h - hb);
+    return v;
+  }
+  function bottomZ(r) { // altura de la superficie interior del fondo a radio r
+    if (hb <= 0 || r <= 0) return 0;
+    if (r >= R) return hb;
+    let lo = 0, hi = hb;
+    for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (rAt(m) < r) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  return { shape: 'cyl', hb, A: PI * R * R, Teq: T, Wd: T, Dp: T, Rb: R, R, rAt, bottomZ, Vof, Vtot: Vof(tk.Ht) };
+}
+
+/* ---------- geometría del impulsor ---------- */
+function impGeom(im) {
+  let hz, th = im.theta * PI / 180;
+  switch (im.type) {
+    case 'rushton': case 'paddle': hz = im.W; break;
+    case 'pbt': case 'hydro': hz = im.W * Math.sin(th) + im.t * Math.cos(th); break;
+    case 'marine': hz = im.W * Math.sin(Math.atan(im.pitch / PI)) + im.t; break;
+    default: hz = im.h;
+  }
+  return { hz: Math.max(hz, 1e-4) };
+}
+function impZ(im) { const a = []; for (let i = 0; i < im.nImp; i++) a.push(im.C + i * im.spacing); return a; }
+
+/* ---------- bafles ---------- */
+function bafflesInfo(cfg, g, H) {
+  const b = cfg.baffles, T = g.Teq;
+  if (!b.on || b.n < 1) return { on: false, n: 0, fully: false, areaFrac: 0, cover: 0, rin: g.Rb };
+  const cover = clamp((Math.min(b.bd + b.len, H) - Math.max(b.bd, 0)) / H, 0, 1);
+  const areaFrac = clamp(b.n * b.w * cover / (4 * T / 10), 0, 1);
+  const fully = g.shape === 'cyl' && b.n >= 4 && b.w >= T / 12 * 0.999 && cover >= 0.9;
+  return { on: true, n: b.n, w: b.w, gap: b.gap, bd: b.bd, len: b.len, cover, areaFrac, fully, rin: g.Rb - b.gap - b.w };
+}
+
+/* ---------- referencias por tipo de agitador ---------- */
+/* Devuelven { v, st, notes[] } para Np turbulento (bafles completos), Kp laminar y Nq. */
+function refTurb(im, T) {
+  const D = im.D, dt = D / T, WD = im.W / D, notes = []; let v = null, st = 'ok';
+  const dv = IMP[im.type].dtVal;
+  switch (im.type) {
+    case 'rushton': {
+      v = 5.5; const k = Math.pow(im.nb / 6, 0.7) * (WD / 0.2);
+      if (Math.abs(k - 1) > 0.02) { v *= k; st = 'approx'; notes.push('Np corregido por nº de palas y ancho de pala respecto de la geometría de referencia (6 palas, W/D = 0,2): aproximación Np ∝ nb^0,7·(W/D).'); }
+      break; }
+    case 'pbt': {
+      v = 1.27; const k = Math.pow(im.nb / 4, 0.7) * (WD / 0.2) * Math.pow(Math.sin(im.theta * PI / 180) / Math.sin(PI / 4), 1.6);
+      if (Math.abs(k - 1) > 0.02) { v *= k; st = 'approx'; notes.push('Np corregido por nº de palas, ancho y ángulo respecto de la referencia (4 palas, 45°, W/D = 0,2): aproximación Np ∝ nb^0,7·(W/D)·sen^1,6(θ).'); }
+      if (im.theta < 20 || im.theta > 90) { st = worst(st, 'oor'); notes.push('Ángulo de pala fuera de 20–90°.'); }
+      break; }
+    case 'paddle': {
+      v = 1.8; const k = Math.pow(im.nb / 2, 0.7) * (WD / 0.25);
+      if (Math.abs(k - 1) > 0.02) { v *= k; st = 'approx'; notes.push('Np corregido por nº de palas y ancho respecto de la referencia (2 palas, D/W = 4): aproximación Np ∝ nb^0,7·(W/D).'); }
+      break; }
+    case 'marine': {
+      const p = im.pitch; v = Math.max(0.05, linExt([1, 0.32], [1.5, 0.87], p));
+      if (p < 1 - 1e-9 || p > 1.5 + 1e-9) { st = 'oor'; notes.push('Paso/diámetro fuera de 1,0–1,5 (puntos de la tabla de la fuente): extrapolación lineal.'); }
+      else if (Math.abs(p - 1) > 1e-9 && Math.abs(p - 1.5) > 1e-9) { st = 'approx'; notes.push('Np interpolado linealmente entre paso 1,0 (0,32) y 1,5 (0,87).'); }
+      if (im.nb !== 3) { v *= Math.pow(im.nb / 3, 0.7); st = worst(st, 'approx'); notes.push('Corrección por nº de palas (referencia: 3): aproximación ∝ nb^0,7.'); }
+      break; }
+    case 'hydro': {
+      const r = lerpTab([[0.25, 0.33], [0.3, 0.32], [0.4, 0.29], [0.5, 0.27]], dt); v = r.v;
+      if (!r.inside) { st = 'oor'; notes.push('D/T fuera de 0,25–0,50 (rango de la tabla de la fuente): se usa el valor del extremo.'); }
+      if (im.nb !== 3) { v *= Math.pow(im.nb / 3, 0.7); st = worst(st, 'approx'); notes.push('Corrección por nº de palas (referencia: 3): aproximación ∝ nb^0,7.'); }
+      notes.push('Ancho y ángulo de pala del hidrofoil no modifican el cálculo (sin correlación): cargue Np del fabricante si difiere.');
+      break; }
+    default: return { v: null, st: 'none', notes: ['Sin correlación disponible de Np turbulento para este agitador (se usa en régimen viscoso). Cargue Np del fabricante si lo tiene.'] };
+  }
+  if (dv && (dt < dv[0] - 1e-9 || dt > dv[1] + 1e-9)) { st = worst(st, 'oor'); notes.push('D/T = ' + fnum(dt, 3) + ' fuera del rango de los datos de la fuente (' + fnum(dv[0], 2) + '–' + fnum(dv[1], 2) + ').'); }
+  return { v, st, notes };
+}
+function refKp(im, T) {
+  const D = im.D, dt = D / T, notes = []; let v = null, st = 'ok';
+  switch (im.type) {
+    case 'rushton': v = 65; if (im.nb !== 6) { v *= Math.pow(im.nb / 6, 1 / 3); st = 'approx'; notes.push('Kp escalado con nb^(1/3) (tendencia de Nagata para paletas): aproximación.'); } break;
+    case 'pbt': v = 43.2; if (im.nb !== 4 || im.theta !== 45) { v *= Math.pow(im.nb / 4, 1 / 3); st = 'approx'; notes.push('Kp escalado con nb^(1/3); el ángulo de pala no se corrige: aproximación.'); } break;
+    case 'paddle': {
+      const A = 14 + (im.W / T) * (670 * Math.pow(dt - 0.6, 2) + 185); v = A * Math.pow(im.nb / 2, 1 / 3);
+      if (dt < 0.3 || dt > 0.9 || im.W / T < 0.05 || im.W / T > 0.2) { st = 'oor'; notes.push('Fuera del rango de ensayos de Nagata (d/D ≈ 0,3–0,9; b/D ≈ 0,05–0,2).'); }
+      if (im.nb !== 2) { st = worst(st, 'approx'); notes.push('Nagata (2 palas) escalado con (nb/2)^(1/3).'); }
+      break; }
+    case 'marine': v = linExt([1, 41], [1.5, 55], im.pitch);
+      if (im.pitch < 1 - 1e-9 || im.pitch > 1.5 + 1e-9) { st = 'oor'; notes.push('Paso/diámetro fuera de 1,0–1,5: extrapolación lineal.'); }
+      else if (Math.abs(im.pitch - 1) > 1e-9 && Math.abs(im.pitch - 1.5) > 1e-9) st = 'approx';
+      if (im.nb !== 3) { st = worst(st, 'approx'); notes.push('Kp no corregido por nº de palas.'); }
+      break;
+    case 'hydro': v = 27.4; if (im.nb !== 3) { st = 'approx'; notes.push('Kp no corregido por nº de palas.'); } break;
+    case 'anchor': {
+      if (im.nb !== 2) return { v: null, st: 'none', notes: ['Correlación disponible sólo para 2 brazos. Cargue Kp del fabricante.'] };
+      v = 14 + (im.h / T) * (670 * Math.pow(dt - 0.6, 2) + 185); st = 'oor';
+      notes.push('Ancla tratada como paleta ancha (Kato et al., 2013) con la fórmula de Nagata (1956): extrapolación fuera del rango original de la fórmula. El ancho del brazo no se considera.');
+      break; }
+    case 'ribbon': {
+      const c = (T - D) / 2;
+      if (c <= 0) return { v: null, st: 'none', notes: ['La cinta toca la pared (c ≤ 0).'] };
+      v = 82.8 * (im.h / D) * Math.pow(c / D, -0.38) * Math.pow(im.pitch, -0.35) * Math.pow(im.W / D, 0.2) * Math.pow(im.nb, 0.78);
+      st = 'approx'; notes.push('Correlación de Rieger et al. (1986) vía Handbook of Industrial Mixing; su rango de validez no pudo verificarse en esta app: úsela como orden de magnitud.');
+      break; }
+  }
+  return { v, st, notes };
+}
+function refNq(im, T) {
+  const dt = im.D / T, notes = []; let v = null, st = 'ok';
+  switch (im.type) {
+    case 'rushton': v = 0.72; if (dt < 0.25 - 1e-9 || dt > 0.5 + 1e-9) { st = 'oor'; notes.push('D/T fuera de 0,25–0,50.'); } break;
+    case 'pbt': { const r = lerpTab([[0.25, 0.88], [0.3, 0.8], [0.4, 0.68], [0.5, 0.6]], dt); v = r.v;
+      if (!r.inside) { st = 'oor'; notes.push('D/T fuera de 0,25–0,50 (tabla de la fuente): se usa el valor del extremo.'); }
+      if (im.nb !== 4 || im.theta !== 45) { st = worst(st, 'approx'); notes.push('Nq tabulado para PBT estándar: no se corrige por palas/ángulo.'); } break; }
+    case 'hydro': { const r = lerpTab([[0.25, 0.57], [0.3, 0.55], [0.4, 0.53], [0.5, 0.51]], dt); v = r.v;
+      if (!r.inside) { st = 'oor'; notes.push('D/T fuera de 0,25–0,50 (tabla de la fuente).'); } break; }
+    case 'marine': v = 0.5; st = 'approx'; notes.push('Valor de diseño típico (0,5) para hélice marina.'); break;
+    default: return { v: null, st: 'none', notes: ['Sin correlación disponible de Nq para este agitador. Cargue Nq del fabricante.'] };
+  }
+  return { v, st, notes };
+}
+
+/* ---------- Np(Re) ---------- */
+function npAt(cfg, N, ctx) {
+  const im = cfg.imp, fl = cfg.fluid, D = im.D, notes = [], used = [];
+  const Re = fl.rho * N * D * D / fl.mu;
+  const regime = Re < 10 ? 'lam' : (Re >= 1e4 ? 'turb' : 'trans');
+  let turb, lam; const manualT = im.NpOv != null, manualK = im.KpOv != null;
+  if (manualT) { turb = { v: im.NpOv, st: 'ok', notes: ['Np cargado por el usuario (dato del fabricante); se asume válido para esta configuración de bafles.'] }; used.push('np_manual'); }
+  else { turb = refTurb(im, ctx.T); if (turb.v != null) used.push('np_' + im.type); }
+  if (manualK) { lam = { v: im.KpOv, st: 'ok', notes: ['Kp cargado por el usuario (dato del fabricante).'] }; used.push('kp_manual'); }
+  else { lam = refKp(im, ctx.T); if (lam.v != null) used.push('kp_' + im.type); }
+  if (turb.v != null && !manualT && ['rushton', 'pbt', 'paddle', 'marine', 'hydro'].includes(im.type) && !ctx.bf.fully) {
+    const f = ctx.rect ? Math.max(0.5, ctx.bf.areaFrac) : ctx.bf.areaFrac;
+    if (im.NpUnb != null) {
+      turb = { v: im.NpUnb + f * (turb.v - im.NpUnb), st: worst(turb.st, 'approx'), notes: turb.notes.concat(['Np interpolado entre Np sin bafles (cargado por el usuario) y Np con bafles completos, según el área relativa de bafles (' + fnum(f, 2) + '): supuesto de la app, no es una correlación publicada.']) };
+      used.push('baf_interp');
+    } else {
+      turb = { v: turb.v, st: worst(turb.st, 'oor'), notes: turb.notes.concat([(ctx.rect ? 'Tanque rectangular' : 'Sin bafles completos') + ': no hay correlación verificada de Np turbulento. Se muestra el valor con bafles completos como COTA SUPERIOR (la potencia real es menor); cargue "Np sin bafles" o el dato del fabricante para afinar.']) };
+      used.push('baf_cota');
+    }
+  }
+  let Np = null, st = 'none';
+  if (regime === 'lam') {
+    if (lam.v != null) { Np = lam.v / Re; st = lam.st; notes.push.apply(notes, lam.notes); used.push('np_lam'); }
+    else notes.push('Sin Kp disponible para régimen laminar.');
+  } else if (regime === 'turb') {
+    if (turb.v != null) { Np = turb.v; st = turb.st; notes.push.apply(notes, turb.notes); }
+    else { notes.push.apply(notes, turb.notes); }
+  } else {
+    used.push('np_trans');
+    if (lam.v != null && turb.v != null) {
+      Np = Math.pow(Math.pow(lam.v / Re, 4) + Math.pow(turb.v, 4), 0.25);
+      st = worst('approx', lam.st, turb.st); notes.push('Zona de transición (10 ≤ Re < 10⁴): interpolación de la app entre Kp/Re y Np turbulento; mayor incertidumbre (los Np reales muestran mínimos y máximos locales).');
+      notes.push.apply(notes, lam.notes); notes.push.apply(notes, turb.notes);
+    } else if (lam.v != null) {
+      if (Re <= 100) { Np = lam.v / Re; st = worst('oor', lam.st); notes.push('Re entre 10 y 100: se extrapola Np = Kp/Re fuera del régimen laminar.'); notes.push.apply(notes, lam.notes); }
+      else notes.push('Sin correlación de Np para este agitador con Re > 100.');
+    } else if (turb.v != null) {
+      Np = turb.v; st = worst('oor', turb.st); notes.push('Transición sin Kp: se usa el Np turbulento (puede subestimar la potencia).'); notes.push.apply(notes, turb.notes);
+    }
+  }
+  if (Np == null) st = 'none';
+  return { Np, st, Re, regime, notes, used, manual: manualT || manualK };
+}
+
+/* ---------- potencia en función de N (para el gráfico) ---------- */
+function powerAt(cfg, N, ctx) {
+  const r = npAt(cfg, N, ctx);
+  if (r.Np == null) return { P: null, st: 'none', Re: r.Re };
+  return { P: cfg.imp.nImp * r.Np * cfg.fluid.rho * Math.pow(N, 3) * Math.pow(cfg.imp.D, 5), st: r.st, Re: r.Re, Np: r.Np };
+}
+
+root.MixCore = { G, PI, clamp, worst, fnum, lerpTab, linExt, IMP, IMP_ORDER, DT_DEFAULT, FLUIDS, impDefaults, defaultConfig,
+  tankGeom, impGeom, impZ, bafflesInfo, refTurb, refKp, refNq, npAt, powerAt, r3, r4 };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ====================================================================
+   MOTOR — parte B: resultados, alertas, fuentes, resumen
+   ==================================================================== */
+(function (root) {
+'use strict';
+const M = root.MixCore;
+const { G, PI, clamp, worst, fnum, IMP, tankGeom, impGeom, impZ, bafflesInfo, refNq, npAt } = M;
+const MOTORS_KW = [0.18, 0.25, 0.37, 0.55, 0.75, 1.1, 1.5, 2.2, 3, 4, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250, 315, 355, 400, 450, 500, 560, 630];
+
+function R(v, st, notes) { return { v: v, st: st || 'ok', notes: notes || [] }; }
+
+/* ---------- Tiempo de mezcla (Grenville & Nienow) ---------- */
+function mixTime(cfg, ctx, np, N, H) {
+  const im = cfg.imp, fl = cfg.fluid, D = im.D, T = ctx.T, reasons = [], notes = [];
+  if (np.Np == null) reasons.push('No hay Np para esta configuración.');
+  if (['anchor', 'ribbon'].includes(im.type)) reasons.push('La correlación es para impulsores de alta velocidad en régimen turbulento; no aplica a ancla/cinta.');
+  if (im.nImp > 1) reasons.push('La correlación es para un solo impulsor.');
+  if (ctx.rect) reasons.push('La correlación es para tanque cilíndrico con bafles estándar (el tanque rectangular no tiene correlación verificada).');
+  else if (!ctx.bf.fully) reasons.push('Requiere bafles estándar (≥ 4 bafles, ancho ≥ T/12, cubriendo ≥ 90 % del nivel). Con bafles ausentes o modificados no hay correlación.');
+  if (fl.gas.on || fl.solids.on) reasons.push('La correlación es para líquido monofásico (sin gas ni sólidos).');
+  let reg = null;
+  if (np.Np != null) { reg = Math.pow(np.Np, 1 / 3) * np.Re; if (reg < 6370) reasons.push('Régimen no turbulento: Np^(1/3)·Re = ' + fnum(reg, 3) + ' < 6370.'); }
+  if (reasons.length) return { valid: false, reasons };
+  const t95 = 5.2 * Math.pow(T, 1.5) * Math.pow(H, 0.5) / (Math.pow(np.Np, 1 / 3) * N * D * D);
+  let st = np.st;
+  if (['paddle', 'marine'].includes(im.type)) { st = worst(st, 'oor'); notes.push('La correlación se obtuvo para turbinas Rushton, PBT e hidrofoils: para este agitador es una extrapolación.'); }
+  const dv = IMP[im.type].dtVal;
+  if (dv && (im.D / T < dv[0] - 1e-9 || im.D / T > dv[1] + 1e-9)) { st = worst(st, 'oor'); notes.push('D/T fuera del rango habitual de los datos.'); }
+  if (H / T < 0.67 || H / T > 1.5) { st = worst(st, 'oor'); notes.push('H/T = ' + fnum(H / T, 2) + ' se aleja de 1 (la correlación original se midió con H ≈ T; el factor (H/T)^0,5 es la extensión pedida).'); }
+  const f = h => t95 * Math.log(1 - h) / Math.log(0.05);
+  return { valid: true, t95, t99: f(0.99), t999: f(0.999), reg, st, notes };
+}
+
+/* ---------- Sólidos (Zwietering) ---------- */
+function solidsCalc(cfg, g, N, ctx) {
+  const s = cfg.fluid.solids; if (!s.on) return null;
+  const im = cfg.imp, fl = cfg.fluid, D = im.D, T = ctx.T, notes = [];
+  if (!(s.rhoS > fl.rho)) return { st: 'none', notes: ['Densidad del sólido ≤ densidad del líquido: no sedimenta, no aplica Zwietering.'] };
+  if (!(s.dp > 0) || !(s.X > 0)) return { st: 'none', notes: ['Ingrese tamaño de partícula y concentración mayores que cero.'] };
+  let S = null, st = 'ok';
+  if (im.SOv != null) { S = im.SOv; notes.push('S cargado por el usuario (dato de Zwietering/fabricante para esta geometría).'); }
+  else if (im.type === 'rushton') {
+    const x = T / D, p = Math.log(7.5 / 4.1) / Math.log(1.5);
+    S = 4.1 * Math.pow(x / 2, p);
+    if (x < 2 - 1e-9 || x > 3 + 1e-9) { st = 'oor'; notes.push('T/D = ' + fnum(x, 3) + ' fuera de 2–3 (puntos de la tabla de Zwietering): extrapolación.'); }
+    else if (Math.abs(x - 2) > 1e-9 && Math.abs(x - 3) > 1e-9) { st = worst(st, 'approx'); notes.push('S interpolado (ley de potencia) entre T/D = 2 (4,1) y 3 (7,5).'); }
+    if (Math.abs(im.C / T - 0.25) > 0.05) { st = worst(st, 'oor'); notes.push('Los valores de S corresponden a una distancia al fondo C = T/4; aquí C/T = ' + fnum(im.C / T, 2) + '.'); }
+    if (im.nb !== 6 || Math.abs(im.W / D - 0.2) > 0.01) { st = worst(st, 'oor'); notes.push('S depende de la geometría exacta de las palas (tabla: 6 palas, D/W = 5).'); }
+  } else return { st: 'none', notes: ['Sin correlación disponible de S (Zwietering) para este agitador y geometría. Ingrese S en "Agitador → S de Zwietering".'] };
+  const nu = fl.mu / fl.rho, dp = s.dp * 1e-6;
+  const Njs = S * Math.pow(nu, 0.1) * Math.pow(dp, 0.2) * Math.pow(G * (s.rhoS - fl.rho) / fl.rho, 0.45) * Math.pow(s.X, 0.13) / Math.pow(D, 0.85);
+  if (s.dp < 100 || s.dp > 1000) { st = worst(st, 'oor'); notes.push('Tamaño de partícula fuera de ≈ 0,1–1 mm (rango de los ensayos típicos de Zwietering; criterio de la app).'); }
+  if (s.X > 20) { st = worst(st, 'oor'); notes.push('Concentración > 20 % (rango de Zwietering).'); }
+  else if (s.X > 2) { st = worst(st, 'approx'); notes.push('El exponente 0,13 de la concentración sólo está respaldado hasta ≈ 2 % en masa (revisión crítica, Chem. Eng. Res. Des. 92, 2014).'); }
+  if (fl.mu > 0.01) { st = worst(st, 'oor'); notes.push('Correlación obtenida con líquidos de baja viscosidad (μ ≳ 10 mPa·s es extrapolación).'); }
+  if (im.nImp > 1) { st = worst(st, 'oor'); notes.push('Correlación para un solo impulsor: se usa el diámetro del impulsor (el inferior controla).'); }
+  if (cfg.tank.shape === 'cyl' && cfg.tank.bottom !== 'flat' || cfg.tank.shape === 'rect') { st = worst(st, 'approx'); notes.push('S depende de la forma del fondo (tabla para fondo plano).'); }
+  notes.push('La potencia y el Reynolds se calculan con las propiedades del líquido solo; no se corrige por la presencia de sólidos.');
+  return { S, Njs, rpm: Njs * 60, margin: N / Njs, suspended: N >= Njs, st, notes };
+}
+
+/* ---------- Gas ---------- */
+function gasCalc(cfg, g, N, V, ctx, P0) {
+  const gs = cfg.fluid.gas; if (!gs.on || !(gs.Qh > 0)) return null;
+  const im = cfg.imp, fl = cfg.fluid, D = im.D, T = ctx.T, notes = [];
+  const Qg = gs.Qh / 3600, Fl = Qg / (N * D * D * D), Fr = N * N * D / G, vs = Qg / g.A;
+  const out = { Qg, Fl, Fr, vs, vvm: Qg * 60 / V, notes: [], used: [] };
+  /* potencia con gas (Michel & Miller) */
+  let Pg = null, stP = 'none';
+  if (P0 == null) out.notes.push('Sin potencia sin gas: no se puede estimar la caída por aireación.');
+  else if (im.nImp > 2) out.notes.push('Michel & Miller sólo está disponible para 1 o 2 impulsores: sin correlación para ' + im.nImp + '.');
+  else {
+    const C = im.nImp === 1 ? 0.783 : 1.224;
+    Pg = C * Math.pow(P0.v * P0.v * N * Math.pow(D, 3) / Math.pow(Qg, 0.56), 0.459);
+    stP = P0.st;
+    if (Pg > P0.v) { Pg = P0.v; stP = worst(stP, 'oor'); out.notes.push('A este caudal tan bajo la correlación predice Pg > P₀ (conocido): se limita a P₀.'); }
+    if (im.type !== 'rushton') { stP = worst(stP, 'oor'); out.notes.push('Michel & Miller se obtuvo con turbinas de disco (Rushton) y es menos fiable para flujo axial: estimación fuera de rango.'); }
+    else if (D / T > 0.47) { stP = worst(stP, 'oor'); out.notes.push('D/T > 0,47: fuera de los datos originales (D/T ≤ 0,47).'); }
+    else if (T > 0.46) { stP = worst(stP, 'approx'); out.notes.push('Los datos originales son de tanques ≤ 0,46 m: su uso a esta escala es una extrapolación habitual pero no verificada.'); }
+    if (im.nImp === 2) { stP = worst(stP, 'approx'); out.notes.push('Dos impulsores: se usa C = 1,224 con la potencia sin gas total (aproximación).'); }
+    out.used.push('gas_pg');
+  }
+  out.Pg = Pg; out.PgSt = stP; out.ratio = (Pg != null && P0) ? Pg / P0.v : null;
+  /* inundación (Nienow et al., 1985) */
+  if (im.type === 'rushton') {
+    out.FlFlood = 30 * Fr * Math.pow(D / T, 3.5); out.flooded = Fl > out.FlFlood; out.used.push('flood');
+    if (D / T < 0.2 || D / T > 0.6) { out.floodSt = 'oor'; } else out.floodSt = 'ok';
+  } else { out.flooded = null; out.floodSt = 'none'; }
+  /* kLa (Van't Riet) */
+  if (Pg == null) out.kla = R(null, 'none', ['Requiere la potencia con gas.']);
+  else {
+    const c = gs.coal ? { a: 0.026, b: 0.4, c: 0.5 } : { a: 0.002, b: 0.7, c: 0.2 }, PgV = Pg / V;
+    const k = c.a * Math.pow(PgV, c.b) * Math.pow(vs, c.c); let st = stP; const n = [];
+    if (V > 2.6) { st = worst(st, 'oor'); n.push('Volumen > 2,6 m³ (rango citado de la correlación).'); }
+    if (PgV < 500 || PgV > 10000) { st = worst(st, 'oor'); n.push('Pg/V = ' + fnum(PgV, 3) + ' W/m³ fuera de ≈ 500–10 000 (rango citado).'); }
+    if (vs < 0.002 || vs > 0.04) { st = worst(st, 'oor'); n.push('Velocidad superficial del gas ' + fnum(vs, 3) + ' m/s fuera de ≈ 0,002–0,04 m/s (rango citado).'); }
+    if (fl.mu > 0.005) { st = worst(st, 'oor'); n.push('Correlación para líquidos no viscosos (μ ≲ 5 mPa·s; criterio de la app).'); }
+    if (out.flooded) { st = worst(st, 'oor'); n.push('El impulsor está inundado: la correlación no aplica.'); }
+    out.kla = R(k, st, n); out.klaPgV = PgV; out.used.push('kla');
+  }
+  return out;
+}
+
+/* ---------- cálculo principal ---------- */
+function compute(cfg) {
+  const tk = cfg.tank, im = cfg.imp, fl = cfg.fluid, mt = cfg.motor;
+  const g = tankGeom(tk), T = g.Teq, H = Math.min(tk.H, tk.Ht);
+  const N = im.rpm / 60, D = im.D;
+  if (!(N > 0) || !(D > 0) || !(fl.rho > 0) || !(fl.mu > 0) || !(T > 0) || !(H > 0))
+    return { ok: false, msg: 'Complete diámetro, RPM, densidad, viscosidad y nivel con valores mayores que cero.', g, T, H };
+  const bf = bafflesInfo(cfg, g, H), ctx = { T, bf, rect: g.shape === 'rect' };
+  const V = g.Vof(H), Vt = g.Vtot, np = npAt(cfg, N, ctx);
+  const used = new Set(['re', 'power', 'vol']); np.used.forEach(u => used.add(u));
+  if (np.st === 'approx' && np.notes.some(n => /nb\^0,7/.test(n))) used.add('np_scale');
+  if (ctx.rect) used.add('rect');
+  const res = { ok: true, g, T, H, V, Vt, N, D, bf, ctx, DT: D / T, HT: H / T, Re: R(np.Re, 'ok'), regime: np.regime, Np: R(np.Np, np.st, np.notes), manual: np.manual };
+  const rho = fl.rho, zc = impZ(im), ig = impGeom(im);
+  res.zc = zc; res.hz = ig.hz;
+  if (np.Np != null) {
+    const P1 = np.Np * rho * Math.pow(N, 3) * Math.pow(D, 5);
+    let st = np.st; const pn = [];
+    if (im.nImp > 1) {
+      st = worst(st, 'approx'); pn.push('Potencia total = n × potencia de un impulsor (suma simple).');
+      if (im.spacing < D) { st = worst(st, 'oor'); pn.push('Separación < D: los impulsores interfieren y la potencia no es aditiva (sin correlación).'); }
+    }
+    res.P1 = R(P1, np.st, np.notes); res.P = R(im.nImp * P1, st, np.notes.concat(pn));
+    res.torque = R(res.P.v / (2 * PI * N), st, res.P.notes); res.PV = R(res.P.v / V, st, res.P.notes);
+  } else {
+    const n = np.notes.slice(); res.P1 = R(null, 'none', n); res.P = R(null, 'none', n); res.torque = R(null, 'none', n); res.PV = R(null, 'none', n);
+  }
+  res.tip = R(PI * D * N, 'ok'); res.Fr = N * N * D / G;
+  /* bombeo */
+  let nq;
+  if (im.NqOv != null) { nq = R(im.NqOv, 'ok', ['Nq cargado por el usuario (dato del fabricante).']); used.add('nq_manual'); }
+  else { const r = refNq(im, T); nq = R(r.v, r.st, r.notes); if (r.v != null) used.add('nq'); }
+  if (nq.v != null && np.regime !== 'turb') { nq.st = worst(nq.st, 'oor'); nq.notes = nq.notes.concat(['Nq tabulado para régimen turbulento; con Re < 10⁴ varía con Re (sin correlación verificada).']); }
+  res.Nq = nq;
+  if (nq.v != null) {
+    const Q1 = nq.v * N * Math.pow(D, 3); let st = nq.st; const n = nq.notes.slice();
+    if (im.nImp > 1) { st = worst(st, 'approx'); n.push('Caudal total = n × caudal de un impulsor (aproximación: la circulación no es aditiva).'); }
+    res.Q = R(Q1 * im.nImp, st, n); res.Q1 = Q1; res.turn = R(res.Q.v * 60 / V, st, n);
+  } else { res.Q = R(null, 'none', nq.notes); res.turn = R(null, 'none', nq.notes); }
+  /* tiempo de mezcla */
+  const mx = mixTime(cfg, ctx, np, N, H); res.mix = mx; if (mx.valid) used.add('tmix');
+  /* sólidos / gas */
+  res.solids = solidsCalc(cfg, g, N, ctx); if (res.solids && res.solids.Njs) used.add('zw');
+  res.gas = gasCalc(cfg, g, N, V, ctx, res.P.v != null ? res.P : null);
+  if (res.gas) res.gas.used.forEach(u => used.add(u));
+  /* motor */
+  if (res.P.v != null) {
+    const Psh = res.P.v, Pm = Psh * (1 + mt.margin) / mt.eff, kw = Pm / 1000;
+    const std = MOTORS_KW.find(x => x >= kw) || null;
+    res.motor = { Psh, Pm, std, st: res.P.st, notes: res.P.notes.concat(['Se dimensiona con la potencia SIN gas (la mayor), por si se corta el aire.' + (std ? '' : ' Supera la serie de motores de la app: consulte al fabricante.')]) };
+    used.add('motor');
+  } else res.motor = null;
+  res.used = Array.from(used);
+  res.alerts = buildAlerts(cfg, res);
+  return res;
+}
+
+/* ---------- alertas ---------- */
+function buildAlerts(cfg, res) {
+  const A = [], add = (sev, text) => A.push({ sev, text });
+  const tk = cfg.tank, im = cfg.imp, fl = cfg.fluid, g = res.g, T = res.T, H = res.H, bf = res.bf, D = im.D;
+  const spec = IMP[im.type], zc = res.zc, hz = res.hz;
+  if (tk.H > tk.Ht + 1e-9) add('warn', 'El nivel de líquido (' + fnum(tk.H, 3) + ' m) supera la altura total (' + fnum(tk.Ht, 3) + ' m): los cálculos usan el nivel limitado a la altura total.');
+  if (g.hb > 0 && tk.Ht < g.hb) add('error', 'La altura total es menor que la altura del fondo.');
+  if (D / 2 >= g.Rb - 1e-9) add('error', 'El impulsor choca con la pared del tanque: D/2 = ' + fnum(D / 2, 3) + ' m ≥ radio disponible ' + fnum(g.Rb, 3) + ' m.');
+  else if (D / 2 > g.Rb * 0.995) add('warn', 'Holgura impulsor–pared menor que 0,5 % del radio.');
+  if (bf.on) {
+    for (let i = 0; i < zc.length; i++) {
+      const zl = zc[i] - hz / 2, zh = zc[i] + hz / 2, ov = zl < bf.bd + bf.len && zh > bf.bd;
+      if (D / 2 > bf.rin && ov) { add('error', 'El impulsor ' + (zc.length > 1 ? (i + 1) + ' ' : '') + 'choca con los bafles: radio de pala ' + fnum(D / 2, 3) + ' m > borde interno del bafle ' + fnum(bf.rin, 3) + ' m (se superponen en altura).'); break; }
+      else if (D / 2 > bf.rin - 0.005 * T && ov) { add('warn', 'Holgura pala–bafle muy pequeña (< 0,5 % de T).'); break; }
+    }
+    if (bf.rin <= 0) add('error', 'Los bafles (ancho + separación) ocupan todo el radio del tanque.');
+    if (bf.n >= 1 && bf.cover < 0.9) add('info', 'Bafles que cubren sólo ' + fnum(bf.cover * 100, 3) + ' % del nivel de líquido: el efecto sobre Np y el tiempo de mezcla es una aproximación (sin correlación verificada).');
+    if (bf.gap > bf.w / 2 && bf.w > 0) add('info', 'Separación de la pared > ancho/2: la bibliografía suele usar ≈ 1/6 del ancho; el efecto es una aproximación.');
+  }
+  for (let i = 0; i < zc.length; i++) {
+    const zl = zc[i] - hz / 2, zh = zc[i] + hz / 2, tag = zc.length > 1 ? ' (impulsor ' + (i + 1) + ')' : '';
+    if (zl >= H) add('error', 'Impulsor fuera del líquido' + tag + ': su borde inferior (' + fnum(zl, 3) + ' m) está sobre el nivel (' + fnum(H, 3) + ' m).');
+    else if (zh > H) add('error', 'Impulsor parcialmente emergido' + tag + ': su borde superior (' + fnum(zh, 3) + ' m) supera el nivel (' + fnum(H, 3) + ' m).');
+    else if (H - zh < 0.5 * D && i === zc.length - 1 && im.type !== 'anchor' && im.type !== 'ribbon') add('warn', 'Sumergencia baja' + tag + ' (' + fnum(H - zh, 3) + ' m < 0,5·D): posible arrastre de aire (regla práctica de la app).');
+    if (zh > tk.Ht) add('error', 'Impulsor' + tag + ' sobresale de la altura total del tanque.');
+  }
+  { const zl0 = zc[0] - hz / 2, fz = g.bottomZ(D / 2);
+    if (zl0 < fz - 1e-9) add('error', 'El impulsor inferior choca con el fondo del tanque (borde inferior a ' + fnum(zl0, 3) + ' m; el fondo está a ' + fnum(fz, 3) + ' m a ese radio).'); }
+  for (let i = 0; i < zc.length - 1; i++) {
+    if (im.spacing < hz - 1e-9) { add('error', 'Los impulsores chocan entre sí: separación ' + fnum(im.spacing, 3) + ' m < altura del impulsor ' + fnum(hz, 3) + ' m.'); break; }
+  }
+  if (zc.length > 1 && im.spacing < D && im.spacing >= hz) add('warn', 'Separación entre impulsores < D: interfieren y la potencia no es aditiva.');
+  if (res.Re.v > 300 && !bf.fully && im.type !== 'anchor' && im.type !== 'ribbon') {
+    if (res.ctx.rect) add('info', 'Tanque rectangular: las esquinas actúan como bafles parciales; la potencia queda entre la de un tanque sin bafles y con bafles completos.');
+    else add('warn', 'Riesgo de vórtice por falta de bafles ' + (bf.on ? 'completos' : '') + ': Re = ' + fnum(res.Re.v, 3) + ' > 300, Fr = ' + fnum(res.Fr, 3) + '. Un vórtice arrastra aire y baja la potencia y la mezcla axial.');
+  }
+  if (bf.on && res.Re.v < 300) add('warn', 'Bafles innecesarios o contraproducentes: con Re = ' + fnum(res.Re.v, 3) + ' (< 300, fluido muy viscoso) no mejoran la mezcla y' + (res.Re.v < 10 ? ' no cambian la potencia (régimen laminar)' : ' pueden crear zonas muertas') + '.');
+  const dt = D / T;
+  if (dt < spec.dtHab[0] - 1e-9 || dt > spec.dtHab[1] + 1e-9) add('warn', 'D/T = ' + fnum(dt, 3) + ' fuera de lo habitual para ' + spec.name.toLowerCase() + ' (' + fnum(spec.dtHab[0], 2) + '–' + fnum(spec.dtHab[1], 2) + ').');
+  if (res.Re.v < 1e4 && (im.type === 'rushton' || im.type === 'pbt' || im.type === 'hydro' || im.type === 'marine') && res.Re.v >= 10) add('info', 'Régimen de transición: Np y tiempos tienen mayor incertidumbre.');
+  if (res.solids && res.solids.Njs && !res.solids.suspended) add('error', 'Sólidos no suspendidos: N = ' + fnum(res.N * 60, 3) + ' rpm < velocidad mínima de suspensión ' + fnum(res.solids.rpm, 3) + ' rpm.');
+  if (res.gas && res.gas.flooded) add('warn', 'Impulsor inundado (Fl = ' + fnum(res.gas.Fl, 3) + ' > ' + fnum(res.gas.FlFlood, 3) + '): el gas no se dispersa y la potencia cae. Suba RPM o baje el caudal de gas.');
+  if (res.gas && im.type !== 'rushton') add('info', 'Gas: no hay criterio verificado de inundación para este agitador.');
+  if (res.mix && !res.mix.valid) add('info', 'Tiempo de mezcla no mostrado: ' + res.mix.reasons[0]);
+  if (res.P.v == null) add('info', 'Potencia no calculada: ' + (res.P.notes[0] || 'sin correlación disponible. Cargue Np/Kp del fabricante en «Datos del fabricante».'));
+  if (res.P.v != null && res.motor && !res.motor.std) add('warn', 'La potencia supera la serie de motores de la app (630 kW).');
+  return A;
+}
+
+/* ---------- catálogo de correlaciones: fuente, rango y estado de verificación ---------- */
+const V_SEC = 'Verificado en fuente secundaria (web) durante el desarrollo';
+const V_TIP = 'Valor típico de bibliografía; NO verificado contra el original';
+const V_APP = 'Criterio/aproximación de la app (no es una correlación publicada)';
+const SOURCES = {
+  re: { n: 'Número de Reynolds del impulsor', f: 'Re = ρ·N·D²/μ', s: 'Definición estándar (p. ej. Handbook of Industrial Mixing, Paul, Atiemo-Obeng y Kresta, 2004).', r: 'Laminar Re < 10; transición 10 ≤ Re < 10⁴; turbulento Re ≥ 10⁴ (umbrales usuales en tanques con bafles).', v: V_SEC },
+  power: { n: 'Potencia, torque, P/V y velocidad de punta', f: 'P = Np·ρ·N³·D⁵ · torque = P/(2πN) · P/V · v_punta = π·D·N', s: 'Definiciones estándar.', r: 'Potencia total con varios impulsores = suma simple (aproximación).', v: 'Definición' },
+  vol: { n: 'Volumen del tanque y del líquido', f: 'Cilindro + fondo (plano, semiesférico, cónico, toriesférico DIN 28011: R_corona = D, r_nudillo = 0,1·D); integración numérica de π·r(z)².', s: 'Geometría. Contrastada con la librería "fluids" (tests/verificar_ejemplo.py).', r: 'Nivel y altura medidos desde el punto más bajo del fondo. Sin virola recta en el fondo toriesférico.', v: 'Calculado; verificado con cálculo independiente' },
+  np_lam: { n: 'Np en régimen laminar', f: 'Np = Kp/Re', s: 'Forma estándar del régimen viscoso (Handbook of Industrial Mixing).', r: 'Re < ≈10. En laminar los bafles no modifican Np.', v: V_SEC },
+  np_trans: { n: 'Np en transición', f: 'Np = [(Kp/Re)⁴ + Np∞⁴]^(1/4)', s: 'Interpolación propia de la app.', r: '10 ≤ Re < 10⁴. Los Np reales muestran mínimos/máximos locales que esta interpolación no reproduce.', v: V_APP },
+  np_rushton: { n: 'Np turbulento — Rushton', f: 'Np∞ = 5,5 (6 palas, W/D = 0,2, bafles completos)', s: 'Tabla de curso "Agitator Design" (5,5 para D/T 0,25–0,5). Otras fuentes: ≈ 5 (Thermopedia, Re > 10⁵); 5,75 (McCabe–Smith–Harriott/Perry, a partir de Bates et al., 1963).', r: 'D/T 0,25–0,50; Re ≥ 10⁴; 4 bafles estándar. Dispersión publicada: 5,0–5,75.', v: V_SEC },
+  np_pbt: { n: 'Np turbulento — PBT 45°', f: 'Np∞ = 1,27 (4 palas, 45°, W/D = 0,2, bafles completos)', s: 'McCabe–Smith–Harriott / Perry (a partir de Bates et al., 1963). Otras tablas: 1,37 (curso "Agitator Design"); 6 palas: 1,5–1,63.', r: 'D/T 0,25–0,50; Re ≥ 10⁴.', v: 'Valor típico. Verificación parcial: el valor de 6 palas (1,63) es coherente con 1,27 de 4 palas escalado con nb^0,7; el 1,27 no se vio en fuente primaria.' },
+  np_paddle: { n: 'Np turbulento — palas planas (paleta)', f: 'Np∞ = 1,8 (2 palas, D/W = 4, bafles)', s: 'Tabla de PDHonline K103 (a partir de Rushton et al.).', r: 'D/T habitual 0,5–0,8; rango de datos no verificado.', v: 'Verificado en una sola fuente secundaria' },
+  np_marine: { n: 'Np turbulento — hélice marina', f: 'Np = 0,32 (paso/D = 1,0) · 0,87 (paso/D = 1,5); interpolación lineal', s: 'Constantes de McCabe–Smith–Harriott / Perry (vistas en apuntes de curso). PDHonline: 0,35 (paso = D) y 0,9 (paso = 2D).', r: 'Paso/D 1,0–1,5; 3 palas.', v: V_SEC },
+  np_hydro: { n: 'Np turbulento — hidrofoil angosto', f: 'Np(D/T) = 0,33 · 0,32 · 0,29 · 0,27 para D/T = 0,25 · 0,3 · 0,4 · 0,5', s: 'Tabla de curso "Agitator Design" (hidrofoil angosto, tipo A310).', r: 'D/T 0,25–0,50; ancho y ángulo de pala no modifican el cálculo.', v: V_SEC },
+  np_scale: { n: 'Corrección por modificar las palas', f: 'Np ∝ nb^0,7·(W/D)·sen^1,6(θ)', s: 'Aproximación de la app. La forma nb^0,7 y sen^1,6θ se inspira en Kato et al. (J. Chem. Eng. Japan, 2009). Contraste: Rushton 3/4/5 palas = 3,4/4,4/5,4 (postmixing.com); PBT 4 vs 6 palas = 1,27 vs 1,63.', r: 'Sólo variaciones moderadas respecto de la geometría de referencia.', v: V_APP },
+  np_manual: { n: 'Np cargado por el usuario', f: 'Np = valor ingresado', s: 'Dato del fabricante.', r: 'Responsabilidad del usuario.', v: 'Dato del usuario' },
+  kp_rushton: { n: 'Kp — Rushton', f: 'Kp = 65', s: 'McCabe–Smith–Harriott / Perry (turbina de disco, 6 palas).', r: 'Re < ≈10.', v: V_SEC },
+  kp_pbt: { n: 'Kp — PBT', f: 'Kp = 43,2', s: 'AIChE CEP (2018), "Consider Hydrofoil Impellers for Laminar-Flow Mixing", que cita valores de la literatura.', r: 'Re < ≈10.', v: V_SEC },
+  kp_paddle: { n: 'Kp — paleta de 2 palas', f: 'Kp = 14 + (b/T)·[670·(D/T − 0,6)² + 185]', s: 'Nagata (1956), tal como figura en Kato et al. (2012). Escalado de nb: ∝ (nb/2)^(1/3) (Nagata y Yokoyama).', r: 'Ensayos con d/D ≈ 0,3–0,9 y b/D ≈ 0,05–0,2 (rango parcial).', v: V_SEC },
+  kp_marine: { n: 'Kp — hélice marina', f: 'Kp = 41 (paso 1,0) · 55 (paso 1,5)', s: 'McCabe–Smith–Harriott / Perry (apuntes de curso).', r: 'Paso/D 1,0–1,5.', v: V_SEC },
+  kp_hydro: { n: 'Kp — hidrofoil', f: 'Kp = 27,4', s: 'AIChE CEP (2018), "hidrofoil típico".', r: 'Re < ≈10.', v: V_SEC },
+  kp_anchor: { n: 'Kp — ancla (2 brazos)', f: 'Kp = 14 + (h/T)·[670·(D/T − 0,6)² + 185]', s: 'Fórmula de paletas de Nagata (1956) aplicando el criterio de Kato et al. (2013): el ancla se trata como paleta ancha.', r: 'Extrapolación (h/T ≈ 1 está fuera del rango de la fórmula). Sólo laminar.', v: V_SEC + ' (la extrapolación es criterio de los autores citados)' },
+  kp_ribbon: { n: 'Kp — cinta helicoidal', f: 'Kp = 82,8·(h/D)·(c/D)^−0,38·(p/D)^−0,35·(w/D)^0,2·nb^0,78; c = (T−D)/2', s: 'Rieger et al. (1986), recomendada en el Handbook of Industrial Mixing (Ej. 9-6); fórmula vista en la librería "fluids".', r: 'Régimen laminar. Rango geométrico de validez NO verificado.', v: V_SEC + ' (fórmula); rango sin verificar' },
+  kp_manual: { n: 'Kp cargado por el usuario', f: 'Kp = valor ingresado', s: 'Dato del fabricante.', r: 'Responsabilidad del usuario.', v: 'Dato del usuario' },
+  baf_cota: { n: 'Np sin bafles / con bafles parciales', f: 'Sin correlación verificada → cota superior = Np con bafles completos', s: 'Cualitativo y verificado: los bafles permiten mayor potencia a igual velocidad (Rushton–Costich–Everett y revisiones); en tanques rectangulares la potencia queda entre la sin bafles y la con bafles completos.', r: 'La potencia real es MENOR que la cota. Cargue "Np sin bafles" o el dato del fabricante.', v: V_APP },
+  baf_interp: { n: 'Interpolación por área de bafles', f: 'Np = Np_sin + f·(Np_con − Np_sin); f = n·w·cobertura/(4·T/10)', s: 'Supuesto de la app (la bibliografía usa formas no lineales).', r: 'Requiere Np sin bafles cargado por el usuario.', v: V_APP },
+  rect: { n: 'Tanque rectangular', f: 'Diámetro equivalente T = 2·√(L·W/π)', s: 'Criterio de la app (igual área de sección).', r: 'Sólo para adimensionalizar (D/T, H/T, T/10).', v: V_APP },
+  nq: { n: 'Número de bombeo Nq (caudal primario del impulsor)', f: 'Q = Nq·N·D³. Rushton 0,72; PBT y hidrofoil: tabla vs D/T; hélice 0,5', s: 'Tablas de curso "Agitator Design" (Rushton 0,72; PBT 0,88–0,60; hidrofoil angosto 0,57–0,51 para D/T 0,25–0,5). Hélice 0,5: PDHonline K103 (valor de diseño típico).', r: 'Régimen turbulento, D/T 0,25–0,50. Es el caudal primario de descarga; la circulación total es mayor.', v: V_SEC },
+  nq_manual: { n: 'Nq cargado por el usuario', f: 'Nq = valor ingresado', s: 'Dato del fabricante.', r: 'Responsabilidad del usuario.', v: 'Dato del usuario' },
+  tmix: { n: 'Tiempo de mezcla al 95 %', f: 't95 = 5,2·T^1,5·H^0,5/(Np^(1/3)·N·D²); t(h) = t95·ln(1−h)/ln(0,05)', s: 'Grenville y Nienow (2004), "Blending of Miscible Liquids", Handbook of Industrial Mixing: N·θ95 = 5,2·Np^(−1/3)·(T/D)² para H = T (desvío ±10 %), con Np = P/(ρ·N³·D⁵) adimensional en SI. La misma forma figura en Fořt y Jirout (2011), Chem. Process Eng. 32(4), 311–319. El factor (H/T)^0,5 es la extensión indicada en el pedido. Ojo: la función agitator_time_homogeneous de la librería "fluids" multiplica P por g internamente y da tiempos g^(1/3) = 2,14 veces menores si se le pasa P en W.', r: 'Turbulento: Np^(1/3)·Re ≥ 6370; un impulsor; tanque con bafles estándar; líquido monofásico; H ≈ T.', v: V_SEC },
+  zw: { n: 'Velocidad mínima de suspensión', f: 'N_js = S·ν^0,1·dp^0,2·(g·Δρ/ρ_L)^0,45·X^0,13/D^0,85 (X = 100·masa sólido/masa líquido)', s: 'Zwietering (1958), Chem. Eng. Sci. 8, 244. S (turbina de disco 6 palas, D/W = 5, C = T/4): 4,1 para T/D = 2 y 7,5 para T/D = 3.', r: 'Partículas finas (≈ 0,1–1 mm), líquidos de baja viscosidad, un impulsor. El exponente 0,13 de X sólo está respaldado hasta ≈ 2 % (CERD 92, 2014). S depende de la geometría exacta: sólo hay valores verificados para Rushton.', v: V_SEC + ' (fórmula y 2 valores de S)' },
+  gas_pg: { n: 'Potencia con gas', f: 'Pg = C·(P₀²·N·D³/Q^0,56)^0,459 (SI); C = 0,783 (1 impulsor), 1,224 (2)', s: 'Michel y Miller (1962), AIChE J. 8, 262. Constantes según BioProcess International (2025) y bioprocesstools.com.', r: 'Turbinas de disco, D/T ≤ 0,47, tanques ≤ 0,46 m en los datos originales. Menos fiable para flujo axial y a caudales muy bajos.', v: V_SEC },
+  kla: { n: 'kLa', f: 'kLa = a·(Pg/V)^b·vs^c; coalescente (agua): a = 0,026, b = 0,4, c = 0,5; no coalescente: a = 0,002, b = 0,7, c = 0,2', s: "Van't Riet (1979), Ind. Eng. Chem. Process Des. Dev. 18, 357.", r: 'Líquidos no viscosos. Rango citado: V ≤ 2,6 m³, Pg/V ≈ 500–10 000 W/m³, vs ≈ 0,002–0,04 m/s.', v: 'Coeficientes del caso coalescente verificados en fuente secundaria (BioSTEAM). El caso no coalescente y los rangos son valores de bibliografía NO verificados contra el original.' },
+  flood: { n: 'Inundación del impulsor (Rushton)', f: 'Fl_G = Q/(N·D³) > 30·Fr·(D/T)^3,5 ⇒ inundado', s: 'Nienow et al. (1985), según Thermopedia (Gas–liquid contacting in stirred vessels).', r: 'Turbinas Rushton.', v: V_SEC },
+  motor: { n: 'Potencia de motor sugerida', f: 'P_motor = P_eje·(1 + margen)/η; se redondea a la serie normalizada', s: 'Criterio de diseño de la app; eficiencia y margen editables. La serie (0,18–630 kW) es una lista típica tipo IEC.', r: 'Verifique el arranque, la reducción y el servicio con el fabricante.', v: V_APP }
+};
+
+/* ---------- resumen en texto ---------- */
+const STL = { ok: '', approx: ' [aproximación]', oor: ' [ESTIMACIÓN FUERA DE RANGO]', none: ' [SIN CORRELACIÓN DISPONIBLE]' };
+function summaryText(cfg, res) {
+  const L = [], tk = cfg.tank, im = cfg.imp, fl = cfg.fluid;
+  const line = (k, v, u, st) => L.push(k + ': ' + (v == null ? '—' : fnum(v, 4) + (u ? ' ' + u : '')) + (STL[st || 'ok'] || ''));
+  L.push('PREDIMENSIONAMIENTO DE TANQUE AGITADO — ' + (cfg.name || 'configuración'));
+  L.push('Tanque: ' + (tk.shape === 'cyl' ? 'cilíndrico T = ' + fnum(tk.T, 4) + ' m, fondo ' + ({ flat: 'plano', tori: 'toriesférico', hemi: 'semiesférico', cone: 'cónico ' + tk.coneAngle + '°' })[tk.bottom] : 'rectangular ' + fnum(tk.L, 4) + ' × ' + fnum(tk.W, 4) + ' m') + ', altura total ' + fnum(tk.Ht, 4) + ' m, nivel ' + fnum(tk.H, 4) + ' m');
+  L.push('Bafles: ' + (cfg.baffles.on ? cfg.baffles.n + ' × ancho ' + fnum(cfg.baffles.w, 3) + ' m' : 'sin bafles'));
+  L.push('Agitador: ' + IMP[im.type].name + ', D = ' + fnum(im.D, 4) + ' m, ' + im.nb + ' palas, ' + im.nImp + ' impulsor(es), ' + im.rpm + ' rpm');
+  L.push('Fluido: ρ = ' + fnum(fl.rho, 4) + ' kg/m³, μ = ' + fnum(fl.mu * 1000, 4) + ' mPa·s');
+  if (!res.ok) { L.push(res.msg); return L.join('\n'); }
+  L.push('--- Resultados ---');
+  line('Volumen de líquido', res.V, 'm³'); line('Volumen total', res.Vt, 'm³');
+  line('Re', res.Re.v, '', 'ok'); L.push('Régimen: ' + ({ lam: 'laminar', trans: 'transición', turb: 'turbulento' })[res.regime]);
+  line('Np', res.Np.v, '', res.Np.st); line('Potencia (eje, total)', res.P.v, 'W', res.P.st);
+  line('Torque', res.torque.v, 'N·m', res.torque.st); line('P/V', res.PV.v, 'W/m³', res.PV.st); line('Velocidad de punta', res.tip.v, 'm/s');
+  line('Caudal de bombeo Q', res.Q.v, 'm³/s', res.Q.st); line('Renovaciones', res.turn.v, '1/min', res.turn.st);
+  if (res.mix.valid) { line('t95', res.mix.t95, 's', res.mix.st); line('t99', res.mix.t99, 's', res.mix.st); line('Mezclado completo (99,9 %)', res.mix.t999, 's', res.mix.st); }
+  else L.push('Tiempo de mezcla: no calculado — ' + res.mix.reasons[0]);
+  if (res.solids) { if (res.solids.Njs) line('N_js (Zwietering)', res.solids.rpm, 'rpm', res.solids.st); else L.push('Sólidos: ' + res.solids.notes[0]); }
+  if (res.gas) { line('Pg (con gas)', res.gas.Pg, 'W', res.gas.PgSt); if (res.gas.kla) line('kLa', res.gas.kla.v, '1/s', res.gas.kla.st); }
+  if (res.motor) { line('Potencia de motor requerida', res.motor.Pm / 1000, 'kW', res.motor.st); L.push('Motor normalizado sugerido: ' + (res.motor.std ? String(res.motor.std).replace('.', ',') + ' kW' : '—')); }
+  if (res.alerts.length) { L.push('--- Alertas ---'); res.alerts.forEach(a => L.push('• [' + a.sev + '] ' + a.text)); }
+  L.push('Herramienta de predimensionamiento: no reemplaza la verificación del fabricante ni de un especialista.');
+  return L.join('\n');
+}
+
+Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ====================================================================
+   SIMULACIÓN VISUAL DE MEZCLA (sin DOM) — NO es CFD.
+   Trazador pasivo en un corte 2D del tanque (vista lateral). El campo de
+   velocidades se deriva de una función de corriente analítica (axial /
+   radial / tangencial) ⇒ el flujo discreto es exactamente de divergencia
+   nula, el esquema de volúmenes finitos conserva la masa de trazador, y se
+   agrega difusión turbulenta (constante). La escala de tiempo se calibra
+   para que la homogeneidad llegue al 95 % en t95 (correlación).
+   ==================================================================== */
+(function (root) {
+'use strict';
+const M = root.MixCore, { clamp, IMP, PI } = M;
+
+/* ---------- patrón de flujo ---------- */
+function flowSpec(cfg, res) {
+  const im = cfg.imp, type = im.type, flow = IMP[type].flow;
+  let pattern = flow === 'radial' ? 'radial' : 'axial', strength = 1, Pe = 20, label = flow === 'radial' ? 'radial' : 'axial';
+  if (type === 'anchor') { pattern = 'axial'; strength = 0.12; Pe = 60; label = 'tangencial'; }
+  if (type === 'ribbon') { strength = 0.5; Pe = 25; label = 'axial (ascenso por la pared)'; }
+  if (res && res.bf && !res.bf.fully && type !== 'anchor' && type !== 'ribbon') strength *= 0.5;
+  const sign = (pattern === 'axial' && im.dir === 'ccw') ? -1 : 1;
+  return { pattern, strength, Pe, label, sign };
+}
+
+function zonesFor(cfg, res) {
+  const H = res.H, zs = res.zc.filter(z => z > 0.01 * H && z < H * 0.995), out = [];
+  for (let i = 0; i < zs.length; i++) {
+    const zl = i === 0 ? 0 : (zs[i - 1] + zs[i]) / 2, zh = i === zs.length - 1 ? H : (zs[i] + zs[i + 1]) / 2;
+    out.push({ zl, zh, zc: clamp(zs[i], zl + 0.1 * (zh - zl), zh - 0.1 * (zh - zl)) });
+  }
+  return out;
+}
+
+/* ψ(x,z) analítica, sin normalizar */
+function psiFn(cfg, res) {
+  const spec = flowSpec(cfg, res), zones = zonesFor(cfg, res), R = res.g.Wd / 2;
+  const sgn = spec.sign * spec.strength;
+  function Z(z) {
+    let s = 0;
+    for (const q of zones) {
+      if (z <= q.zl || z >= q.zh) continue;
+      if (spec.pattern === 'radial') s += z >= q.zc ? Math.sin(PI * (z - q.zc) / (q.zh - q.zc)) : -Math.sin(PI * (q.zc - z) / (q.zc - q.zl));
+      else {
+        const u = (z - q.zl) / (q.zh - q.zl), a = Math.log(0.5) / Math.log((q.zc - q.zl) / (q.zh - q.zl));
+        s += Math.sin(PI * Math.pow(u, a));
+      }
+    }
+    return s;
+  }
+  return { spec, zones, f: (x, z) => sgn * Math.sin(PI * x / R) * Z(z) };
+}
+
+/* líneas de corriente (para dibujar el patrón) — en metros */
+function streamlines(cfg, res) {
+  const P = psiFn(cfg, res), g = res.g, R = g.Wd / 2, H = res.H, h = 1e-4 * H, out = [];
+  if (!P.zones.length) return out;
+  const vel = (x, z) => [(P.f(x, z + h) - P.f(x, z - h)) / (2 * h), -(P.f(x + h, z) - P.f(x - h, z)) / (2 * h)];
+  const ds = 0.012 * Math.max(H, R * 2);
+  for (const q of P.zones) {
+    for (const sx of [-1, 1]) for (const fx of [0.3, 0.62, 0.88]) {
+      const seeds = P.spec.pattern === 'radial' ? [q.zc + 0.35 * (q.zh - q.zc), q.zc - 0.35 * (q.zc - q.zl)] : [q.zc];
+      for (const sz of seeds) {
+        let x = sx * fx * R, z = sz; const pts = [[x, z]]; let ok = true;
+        for (let n = 0; n < 700; n++) {
+          let [u, w] = vel(x, z); let m = Math.hypot(u, w); if (m < 1e-12) { ok = false; break; }
+          const xm = x + 0.5 * ds * u / m, zm = z + 0.5 * ds * w / m; [u, w] = vel(xm, zm); m = Math.hypot(u, w); if (m < 1e-12) break;
+          x += ds * u / m; z += ds * w / m;
+          if (Math.abs(x) >= R || z <= 0 || z >= H) break;
+          pts.push([x, z]);
+          if (n > 40 && Math.hypot(x - pts[0][0], z - pts[0][1]) < 1.5 * ds) { pts.push(pts[0]); break; }
+        }
+        if (ok && pts.length > 8) out.push(pts);
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- construcción de la malla ---------- */
+function simBuild(cfg, res, opts) {
+  opts = opts || {};
+  const g = res.g, H = res.H, Wd = g.Wd, R = Wd / 2, nx = opts.nx || 48, dx = Wd / nx;
+  const nz = clamp(Math.round(H / dx), 12, 140), dz = H / nz;
+  const mask = new Uint8Array(nx * nz); let nf = 0;
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const xc = -R + (i + 0.5) * dx, zc = (k + 0.5) * dz;
+    const f = g.shape === 'rect' || Math.abs(xc) <= g.rAt(zc);
+    mask[i + nx * k] = f ? 1 : 0; if (f) nf++;
+  }
+  const P = psiFn(cfg, res), nc = nx + 1;
+  const psi = new Float64Array((nx + 1) * (nz + 1));
+  const isF = (i, k) => i >= 0 && k >= 0 && i < nx && k < nz && mask[i + nx * k] === 1;
+  for (let k = 0; k <= nz; k++) for (let i = 0; i <= nx; i++) {
+    if (isF(i - 1, k - 1) && isF(i, k - 1) && isF(i - 1, k) && isF(i, k)) psi[i + nc * k] = P.f(-R + i * dx, k * dz);
+  }
+  /* flujos volumétricos por cara (div = 0 exacta) */
+  const Fx = new Float64Array((nx + 1) * nz), Fz = new Float64Array(nx * (nz + 1));
+  let umax = 0;
+  for (let k = 0; k < nz; k++) for (let i = 0; i <= nx; i++) { const F = psi[i + nc * (k + 1)] - psi[i + nc * k]; Fx[i + nc * k] = F; umax = Math.max(umax, Math.abs(F) / dz); }
+  for (let k = 0; k <= nz; k++) for (let i = 0; i < nx; i++) { const F = -(psi[(i + 1) + nc * k] - psi[i + nc * k]); Fz[i + nx * k] = F; umax = Math.max(umax, Math.abs(F) / dx); }
+  const sc = umax > 0 ? 1 / umax : 0;                       // velocidad máxima = 1 (unidades arbitrarias)
+  for (let n = 0; n < Fx.length; n++) Fx[n] *= sc;
+  for (let n = 0; n < Fz.length; n++) Fz[n] *= sc;
+  const Dt = R / P.spec.Pe, kx = Dt * dz / dx, kz = Dt * dx / dz;
+  /* paso de tiempo estable y positivo */
+  let dtm = 1e9;
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    if (!mask[i + nx * k]) continue;
+    const out = Math.max(Fx[i + 1 + nc * k], 0) + Math.max(-Fx[i + nc * k], 0) + Math.max(Fz[i + nx * (k + 1)], 0) + Math.max(-Fz[i + nx * k], 0) + 2 * kx + 2 * kz;
+    dtm = Math.min(dtm, dx * dz / out);
+  }
+  return { nx, nz, dx, dz, R, H, mask, nf, Fx, Fz, kx, kz, dt: 0.9 * dtm, spec: P.spec, zones: P.zones, g,
+    c: new Float64Array(nx * nz), mx: new Float64Array((nx + 1) * nz), mz: new Float64Array(nx * (nz + 1)), tau: 0, steps: 0, inj: null };
+}
+
+function cellAt(sim, x, z) {
+  let i = clamp(Math.floor((x + sim.R) / sim.dx), 0, sim.nx - 1), k = clamp(Math.floor(z / sim.dz), 0, sim.nz - 1);
+  if (sim.mask[i + sim.nx * k]) return [i, k];
+  let best = null, bd = 1e18;                                   // celda de fluido más cercana
+  for (let kk = 0; kk < sim.nz; kk++) for (let ii = 0; ii < sim.nx; ii++) if (sim.mask[ii + sim.nx * kk]) {
+    const d = (ii - i) ** 2 + (kk - k) ** 2; if (d < bd) { bd = d; best = [ii, kk]; }
+  }
+  return best;
+}
+
+/* inyecta un pulso gaussiano de masa total = nº de celdas ⇒ concentración final = 1 */
+function simInject(sim, x, z) {
+  const [i0, k0] = cellAt(sim, x, z); sim.c.fill(0);
+  const rad = 1.6, w = []; let sum = 0;
+  for (let k = k0 - 4; k <= k0 + 4; k++) for (let i = i0 - 4; i <= i0 + 4; i++) {
+    if (i < 0 || k < 0 || i >= sim.nx || k >= sim.nz || !sim.mask[i + sim.nx * k]) continue;
+    const v = Math.exp(-((i - i0) ** 2 + (k - k0) ** 2) / (2 * rad * rad)); w.push([i, k, v]); sum += v;
+  }
+  for (const [i, k, v] of w) sim.c[i + sim.nx * k] = v / sum * sim.nf;
+  sim.tau = 0; sim.steps = 0; sim.inj = [x, z];
+}
+function simMass(sim) { let s = 0; for (let n = 0; n < sim.c.length; n++) if (sim.mask[n]) s += sim.c[n]; return s; }
+
+function simStep(sim, nSteps) {
+  const { nx, nz, mask, c, Fx, Fz, kx, kz, mx, mz } = sim, nc = nx + 1, dt = sim.dt, vol = sim.dx * sim.dz;
+  for (let s = 0; s < nSteps; s++) {
+    for (let k = 0; k < nz; k++) for (let i = 1; i < nx; i++) {            // caras verticales interiores
+      const a = i - 1 + nx * k, b = i + nx * k, F = Fx[i + nc * k];
+      if (mask[a] && mask[b]) mx[i + nc * k] = (F > 0 ? F * c[a] : F * c[b]) - kx * (c[b] - c[a]); else mx[i + nc * k] = 0;
+    }
+    for (let k = 1; k < nz; k++) for (let i = 0; i < nx; i++) {            // caras horizontales interiores
+      const a = i + nx * (k - 1), b = i + nx * k, F = Fz[i + nx * k];
+      if (mask[a] && mask[b]) mz[i + nx * k] = (F > 0 ? F * c[a] : F * c[b]) - kz * (c[b] - c[a]); else mz[i + nx * k] = 0;
+    }
+    const f = dt / vol;
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+      const n = i + nx * k; if (!mask[n]) continue;
+      c[n] -= f * (mx[i + 1 + nc * k] - mx[i + nc * k] + mz[i + nx * (k + 1)] - mz[i + nx * k]);
+    }
+    sim.tau += dt; sim.steps++;
+  }
+}
+
+/* homogeneidad al 95 %/99 %: 1 − máx|c/c̄ − 1| (todos los puntos dentro de ±(1−h) del valor final) */
+function simHomog(sim) {
+  const { c, mask } = sim; let dev = 0;
+  for (let n = 0; n < c.length; n++) if (mask[n]) { const d = Math.abs(c[n] - 1); if (d > dev) dev = d; }
+  return clamp(1 - dev, 0, 1);
+}
+
+/* calibración síncrona: tiempo de simulación en que h alcanza hTarget (tope de pasos para no colgar la página) */
+function simCalibrate(sim, x, z, hTarget, maxSteps) {
+  simInject(sim, x, z); const chunk = 20; let hPrev = 0, tPrev = 0; maxSteps = maxSteps || 40000;
+  while (sim.steps < maxSteps) {
+    simStep(sim, chunk); const h = simHomog(sim);
+    if (h >= hTarget) { const f = (hTarget - hPrev) / Math.max(1e-12, h - hPrev); return tPrev + f * (sim.tau - tPrev); }
+    hPrev = h; tPrev = sim.tau;
+  }
+  return null;
+}
+
+/* ---------- paleta de color (tipo viridis, 5 puntos) y escala ---------- */
+const STOPS = [[0, [68, 1, 84]], [0.25, [59, 82, 139]], [0.5, [33, 145, 140]], [0.75, [94, 201, 98]], [1, [253, 231, 37]]];
+const LUT = new Uint8Array(256 * 3);
+for (let n = 0; n < 256; n++) {
+  const t = n / 255; let k = 0; while (k < STOPS.length - 2 && t > STOPS[k + 1][0]) k++;
+  const a = STOPS[k], b = STOPS[k + 1], u = (t - a[0]) / (b[0] - a[0]);
+  for (let q = 0; q < 3; q++) LUT[3 * n + q] = Math.round(a[1][q] + u * (b[1][q] - a[1][q]));
+}
+const CMAX = 2;   // escala: 0 … 2·c̄ (c̄ = concentración final homogénea)
+function simRGBA(sim, out) {
+  const { c, mask } = sim;
+  for (let n = 0; n < c.length; n++) {
+    const o = 4 * n; if (!mask[n]) { out[o + 3] = 0; continue; }
+    const t = clamp(c[n] / CMAX, 0, 1), L = Math.round(t * 255) * 3;
+    out[o] = LUT[L]; out[o + 1] = LUT[L + 1]; out[o + 2] = LUT[L + 2]; out[o + 3] = 235;
+  }
+}
+
+Object.assign(M, { flowSpec, zonesFor, psiFn, streamlines, simBuild, cellAt, simInject, simMass, simStep, simHomog, simCalibrate, simRGBA, CMAX, LUT_STOPS: STOPS });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ====================================================================
+   DIBUJO — genera cadenas SVG a escala (vista lateral en corte y vista superior)
+   Sin DOM: se puede probar en Node. Coordenadas del SVG en "px" del viewBox.
+   ==================================================================== */
+(function (root) {
+'use strict';
+const M = root.MixCore, { PI, clamp, fnum, IMP } = M;
+const q = v => Math.round(v * 10) / 10;
+const tr = (v, s) => fnum(v, s || 3).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '');
+const dm = v => tr(v, 3) + ' m';
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+/* ---------- colocador de textos sin superposición ---------- */
+function Placer() { this.b = []; }
+Placer.prototype.hit = function (r) { return this.b.some(a => !(r.x2 < a.x1 || r.x1 > a.x2 || r.y2 < a.y1 || r.y1 > a.y2)); };
+Placer.prototype.reserve = function (x1, y1, x2, y2) { this.b.push({ x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) }); };
+/* cands: [[dx,dy,anchor],...]; devuelve el SVG del texto en el primer candidato libre */
+Placer.prototype.text = function (txt, x, y, cands, cls, fs) {
+  fs = fs || 11; const w = txt.length * fs * 0.56 + 4, h = fs + 2;
+  let pick = null;
+  for (const c of cands) {
+    const ax = x + c[0], ay = y + c[1], an = c[2] || 'middle';
+    const x1 = an === 'middle' ? ax - w / 2 : an === 'start' ? ax : ax - w;
+    const r = { x1, x2: x1 + w, y1: ay - fs + 1, y2: ay + 3 };
+    if (!this.hit(r)) { pick = { ax, ay, an, r }; break; }
+  }
+  if (!pick) { const c = cands[cands.length - 1], ax = x + c[0], ay = y + c[1], an = c[2] || 'middle', x1 = an === 'middle' ? ax - w / 2 : an === 'start' ? ax : ax - w; pick = { ax, ay, an, r: { x1, x2: x1 + w, y1: ay - fs + 1, y2: ay + 3 } }; }
+  this.b.push(pick.r);
+  return '<text class="' + (cls || 'dimtxt') + '" x="' + q(pick.ax) + '" y="' + q(pick.ay) + '" text-anchor="' + pick.an + '" font-size="' + fs + '">' + esc(txt) + '</text>';
+};
+
+/* ---------- cotas ---------- */
+function dimH(P, x1, x2, y, txt, up) {   // cota horizontal con flechas
+  const a = 5, t = up === false ? 14 : -5;
+  P.reserve(x1, y - 3, x2, y + 3);
+  const line = '<path class="dim" d="M' + q(x1) + ' ' + q(y) + 'H' + q(x2) + 'M' + q(x1) + ' ' + q(y - 4) + 'V' + q(y + 4) + 'M' + q(x2) + ' ' + q(y - 4) + 'V' + q(y + 4) + '"/>' +
+    '<path class="dimf" d="M' + q(x1) + ' ' + q(y) + 'l' + a + ' -2.5v5zM' + q(x2) + ' ' + q(y) + 'l' + -a + ' -2.5v5z"/>';
+  const cx = (x1 + x2) / 2;
+  return line + P.text(txt, cx, y + t, [[0, 0], [0, up === false ? 13 : -13], [0, up === false ? -13 : 13], [0, up === false ? 26 : -26]]);
+}
+function dimV(P, z1, z2, x, txt, side) {  // cota vertical (z1,z2 son y de pantalla)
+  const a = 5; P.reserve(x - 3, z1, x + 3, z2);
+  const line = '<path class="dim" d="M' + q(x) + ' ' + q(z1) + 'V' + q(z2) + 'M' + q(x - 4) + ' ' + q(z1) + 'H' + q(x + 4) + 'M' + q(x - 4) + ' ' + q(z2) + 'H' + q(x + 4) + '"/>' +
+    '<path class="dimf" d="M' + q(x) + ' ' + q(Math.min(z1, z2)) + 'l-2.5 ' + a + 'h5zM' + q(x) + ' ' + q(Math.max(z1, z2)) + 'l-2.5 ' + -a + 'h5z"/>';
+  const my = (z1 + z2) / 2, an = side === 'right' ? 'start' : 'end', dx = side === 'right' ? 6 : -6;
+  return line + P.text(txt, x, my + 4, [[dx, 0, an], [dx, -14, an], [dx, 14, an], [dx, -28, an], [dx, 28, an]]);
+}
+
+/* ---------- proyección 3D→2D de las palas ---------- */
+function bladeSpec(im) {
+  const D = im.D, ri = Math.max(0, D / 2 - im.L), ro = D / 2;
+  switch (im.type) {
+    case 'rushton': return { n: im.nb, ri, ro, W: im.W, th: 90, disc: 0.75 * D };
+    case 'paddle': return { n: im.nb, ri: Math.max(ri, 0.02 * D), ro, W: im.W, th: 90 };
+    case 'pbt': case 'hydro': return { n: im.nb, ri, ro, W: im.W, th: im.theta };
+    case 'marine': return { n: im.nb, ri, ro, W: im.W, th: Math.atan(im.pitch / PI) * 180 / PI, taper: true };
+    default: return null;
+  }
+}
+/* 4 esquinas 3D de una pala a ángulo a; devuelve {pts:[[x,y,z]...], depth} (y hacia el observador) */
+function bladeCorners(b, a) {
+  const th = b.th * PI / 180, er = [Math.cos(a), Math.sin(a), 0], et = [-Math.sin(a), Math.cos(a), 0];
+  const u = [Math.cos(th) * et[0], Math.cos(th) * et[1], Math.sin(th)], out = [];
+  const w = [[b.ri, -b.W / 2], [b.ro, -(b.taper ? 0.32 : 0.5) * b.W], [b.ro, (b.taper ? 0.32 : 0.5) * b.W], [b.ri, b.W / 2]];
+  for (const [r, s] of w) out.push([r * er[0] + s * u[0], r * er[1] + s * u[1], r * er[2] + s * u[2]]);
+  const d = out.reduce((s, p) => s + p[1], 0) / 4;
+  return { pts: out, depth: d };
+}
+
+/* ---------- impulsor en vista lateral (animado vía phase) ---------- */
+function impSideSVG(cfg, res, L, phase, bad) {
+  const im = cfg.imp, s = L.s, cx = L.cx, out = [], sg = im.dir === 'ccw' ? -1 : 1;
+  const stroke = bad ? ' bad' : '';
+  for (const zc of res.zc) {
+    const y = L.yOf(zc);
+    if (im.type === 'anchor') {
+      const R = im.D / 2, hh = im.h / 2, tw = Math.max(im.W * s, 3);
+      const xl = cx - R * s + tw / 2, xr = cx + R * s - tw / 2, yb = y + hh * s, yt = y - hh * s;
+      out.push('<g class="imp-line' + stroke + '"><path d="M' + q(xl) + ' ' + q(yt) + 'V' + q(yb - 8) + 'Q' + q(xl) + ' ' + q(yb) + ' ' + q(xl + 10) + ' ' + q(yb) + 'H' + q(xr - 10) + 'Q' + q(xr) + ' ' + q(yb) + ' ' + q(xr) + ' ' + q(yb - 8) + 'V' + q(yt) + '" fill="none" stroke-width="' + q(tw) + '" stroke-linejoin="round"/>' +
+        '<path d="M' + q(cx) + ' ' + q(yb) + 'V' + q(y) + '" stroke-width="' + q(Math.max(tw * 0.7, 3)) + '"/></g>');
+      continue;
+    }
+    if (im.type === 'ribbon') {
+      const w = Math.max(im.W * s, 3), R = Math.max(im.D / 2 - w / s / 2, 0.01), hh = im.h / 2, p = Math.max(im.pitch * im.D, 1e-3), N = 90;   // el borde exterior de la cinta queda en D/2
+      for (let k = 0; k < im.nb; k++) {
+        const seg = (arr, cls) => {
+          let d = '', prev = null;
+          for (let i = 0; i <= N; i++) {
+            const z = -hh + im.h * i / N, a = sg * phase + 2 * PI * z / p + 2 * PI * k / im.nb, fr = Math.sin(a) >= 0;
+            if ((cls === 'f') !== fr) { prev = null; continue; }
+            const X = cx + R * s * Math.cos(a), Y = y - z * s; d += (prev ? 'L' : 'M') + q(X) + ' ' + q(Y); prev = 1;
+          }
+          return d;
+        };
+        out.push('<path class="imp-line back" d="' + seg(0, 'b') + '" fill="none" stroke-width="' + q(w) + '"/><path class="imp-line' + stroke + '" d="' + seg(0, 'f') + '" fill="none" stroke-width="' + q(w) + '"/>');
+      }
+      out.push('<path class="imp-line' + stroke + '" d="M' + q(cx) + ' ' + q(y - im.h / 2 * s) + 'V' + q(y + im.h / 2 * s) + '" stroke-width="3"/>');
+      continue;
+    }
+    const b = bladeSpec(im), blades = [];
+    for (let j = 0; j < b.n; j++) blades.push(bladeCorners(b, sg * phase + 2 * PI * j / b.n));
+    blades.sort((a, c) => a.depth - c.depth);
+    if (b.disc) { const hw = b.disc / 2 * s; out.push('<rect class="imp-f' + stroke + '" x="' + q(cx - hw) + '" y="' + q(y - Math.max(im.t * s, 2) / 2) + '" width="' + q(2 * hw) + '" height="' + q(Math.max(im.t * s, 2)) + '"/>'); }
+    const hubH = Math.max(0.5 * L.hz, 0.01) * s, hubW = Math.max(im.dh, 0.02 * im.D) * s;
+    out.push('<rect class="imp-f' + stroke + '" x="' + q(cx - hubW / 2) + '" y="' + q(y - hubH / 2) + '" width="' + q(hubW) + '" height="' + q(hubH) + '" rx="2"/>');
+    for (const bl of blades) {
+      const pts = bl.pts.map(p => q(cx + p[0] * s) + ',' + q(y - p[2] * s)).join(' ');
+      out.push('<polygon class="' + (bl.depth >= -1e-9 ? 'imp-f' : 'imp-b') + stroke + '" points="' + pts + '"/>');
+    }
+  }
+  return out.join('');
+}
+
+/* ---------- vista lateral (corte) ---------- */
+function side(cfg, res, o) {
+  o = o || {};
+  const g = res.g, tk = cfg.tank, im = cfg.imp, Ht = tk.Ht, Wd = g.Wd, H = res.H;
+  const ML = 108, MR = 108, MT = 66, MB = 62, plotW = 460, plotH = 520;
+  const s = Math.min(plotW / Wd, plotH / Ht), tw = Wd * s, th = Ht * s;
+  const innerW = Math.max(tw, 250), vbw = innerW + ML + MR, vbh = th + MT + MB;
+  const cx = ML + innerW / 2, yb = MT + th, yOf = z => yb - z * s, xl = cx - tw / 2, xr = cx + tw / 2;
+  const P = new Placer(), L = { s, cx, yb, yOf, hz: res.hz, vbw, vbh, xOf: x => cx + x * s, tw, th, xl, xr };
+  /* perfil del tanque */
+  const prof = [];
+  if (g.shape === 'rect') { prof.push([-Wd / 2, 0], [Wd / 2, 0]); }
+  else if (g.hb > 0) { const n = 80; for (let i = 0; i <= n; i++) { const z = g.hb * i / n; prof.push([g.rAt(z), z]); } }
+  const rightPts = g.shape === 'rect' ? [[Wd / 2, 0]] : (g.hb > 0 ? prof : [[g.R, 0]]);
+  const sideX = (pt, sg) => q(cx + sg * pt[0] * s) + ' ' + q(yOf(pt[1]));
+  function outline(zTop, closeTop) {
+    let d;
+    if (g.shape === 'rect') d = 'M' + q(xl) + ' ' + q(yOf(zTop)) + 'V' + q(yb) + 'H' + q(xr) + 'V' + q(yOf(zTop));
+    else {
+      const pts = rightPts.filter(p => p[1] <= zTop + 1e-9);
+      d = 'M' + q(cx - g.rAt(zTop) * s) + ' ' + q(yOf(zTop));
+      const left = pts.slice().reverse(); // de arriba hacia abajo por la izquierda
+      if (g.hb > 0) { for (const p of left) d += 'L' + sideX(p, -1); for (const p of pts) d += 'L' + sideX(p, 1); }
+      else d += 'V' + q(yb) + 'H' + q(cx + g.R * s);
+      d += 'L' + q(cx + g.rAt(zTop) * s) + ' ' + q(yOf(zTop));
+    }
+    return d + (closeTop ? 'Z' : '');
+  }
+  const below = [];
+  below.push('<path class="tank-fill" d="' + outline(Ht, true) + '"/>');
+  below.push('<path class="liq" d="' + outline(H, true) + '"/>');
+  const rect = { x: xl, y: yOf(H), w: tw, h: H * s };
+  /* motor y eje */
+  const above = [];
+  above.push('<rect class="motor" x="' + q(cx - 22) + '" y="' + q(MT - 52) + '" width="44" height="30" rx="4"/><rect class="motor2" x="' + q(cx - 8) + '" y="' + q(MT - 22) + '" width="16" height="12"/>');
+  above.push('<rect class="shaft" x="' + q(cx - 2.5) + '" y="' + q(MT - 10) + '" width="5" height="' + q(yOf(res.zc[0]) - MT + 10) + '"/>');
+  /* bafles */
+  const bf = res.bf;
+  if (bf.on) {
+    for (let j = 0; j < bf.n; j++) {
+      const a = 2 * PI * j / bf.n, sn = Math.sin(a), cs = Math.cos(a);
+      if (sn > 0.001) continue;                         // la mitad anterior está cortada
+      const wr = g.shape === 'rect' ? Math.min(g.Wd / 2 / Math.max(Math.abs(cs), 1e-6), g.Dp / 2 / Math.max(Math.abs(sn), 1e-6)) : g.R;
+      const xi = (wr - bf.gap - bf.w) * cs, xo = (wr - bf.gap) * cs, y1 = yOf(Math.min(bf.bd + bf.len, Ht)), y2 = yOf(Math.max(bf.bd, 0));
+      const cut = Math.abs(sn) <= 0.001;
+      above.push('<rect class="' + (cut ? 'bf' : 'bf-back') + '" x="' + q(cx + Math.min(xi, xo) * s) + '" y="' + q(y1) + '" width="' + q(Math.max(Math.abs(xo - xi) * s, 2.5)) + '" height="' + q(Math.max(y2 - y1, 1)) + '"/>');
+    }
+  }
+  /* contorno y superficie */
+  above.push('<path class="tank-wall" d="' + outline(Ht, false) + '"/>');
+  if (H < Ht - 1e-6) above.push('<path class="surf" d="M' + q(cx - g.rAt(H) * s) + ' ' + q(yOf(H)) + 'H' + q(cx + g.rAt(H) * s) + '"/>');
+  /* flujo esquemático */
+  const lines = [];
+  if (o.flow) {
+    for (const pl of M.streamlines(cfg, res)) {
+      const pts = pl.map(p => q(cx + p[0] * s) + ',' + q(yOf(p[1]))).join(' ');
+      lines.push('<polyline class="flow" points="' + pts + '"/>');
+      const i = Math.floor(pl.length * 0.45), a = pl[i], b = pl[Math.min(i + 3, pl.length - 1)];
+      const ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+      lines.push('<path class="flowf" transform="translate(' + q(cx + a[0] * s) + ',' + q(yOf(a[1])) + ') rotate(' + q(ang * 180 / PI) + ')" d="M5 0L-4 -3.2V3.2z"/>');
+    }
+  }
+  L.impHtml = '<g id="imp-side">' + impSideSVG(cfg, res, L, o.phase || 0, o.bad) + '</g>';
+  /* cotas */
+  const dims = [];
+  if (o.dims !== false) {
+    const bw = Math.max(Wd, 0.001), nm = g.shape === 'rect' ? 'L' : 'T';
+    dims.push(dimH(P, xl, xr, yb + 26, nm + ' = ' + dm(bw), false));
+    dims.push(dimV(P, yOf(0), yOf(Ht), xl - 26, 'Ht = ' + dm(Ht), 'left'));
+    dims.push(dimV(P, yOf(0), yOf(H), xr + 26, 'H = ' + dm(H), 'right'));
+    const yi = yOf(res.zc[res.zc.length - 1] + res.hz / 2) - 14;
+    dims.push(dimH(P, cx - im.D / 2 * s, cx + im.D / 2 * s, Math.max(yi, MT - 4), 'D = ' + dm(im.D), true));
+    dims.push(dimV(P, yOf(0), yOf(res.zc[0]), cx - im.D / 2 * s - 14, 'C = ' + dm(res.zc[0]), 'left'));
+    if (res.zc.length > 1) dims.push(dimV(P, yOf(res.zc[0]), yOf(res.zc[1]), cx + im.D / 2 * s + 14, 'e = ' + dm(im.spacing), 'right'));
+    if (bf.on && bf.n >= 1) dims.push(dimH(P, xr - (bf.gap + bf.w) * s, xr - bf.gap * s, yOf(Math.min(bf.bd + bf.len, Ht)) - 10, 'w = ' + dm(bf.w), true));
+  }
+  L.below = below.join(''); L.flowHtml = lines.join(''); L.fixedAbove = above.join(''); L.dims = dims.join('');
+  L.rect = rect; L.vbw = vbw; L.vbh = vbh; L.Wd = Wd; L.Ht = Ht; L.H = H;
+  return L;
+}
+
+/* conversión click (en coordenadas del viewBox) → metros */
+function sidePointToWorld(L, vx, vy) { return { x: (vx - L.cx) / L.s, z: (L.yb - vy) / L.s }; }
+
+/* ---------- vista superior ---------- */
+function impTopSVG(cfg, res, L, phase, bad) {
+  const im = cfg.imp, s = L.s, cx = L.cx, cy = L.cy, sg = im.dir === 'ccw' ? -1 : 1, stroke = bad ? ' bad' : '', out = [];
+  const R = im.D / 2;
+  if (im.type === 'anchor' || im.type === 'ribbon') {
+    const w = Math.max(im.W * s, 3), a = sg * phase;
+    for (let k = 0; k < im.nb; k++) { const aa = a + PI * k / (im.type === 'anchor' ? 1 : im.nb) * (im.type === 'anchor' ? 1 : 2);
+      out.push('<path class="imp-line' + stroke + '" d="M' + q(cx - Math.cos(aa) * (R * s - w / 2)) + ' ' + q(cy - Math.sin(aa) * (R * s - w / 2)) + 'L' + q(cx + Math.cos(aa) * (R * s - w / 2)) + ' ' + q(cy + Math.sin(aa) * (R * s - w / 2)) + '" stroke-width="' + q(w) + '" stroke-linecap="round"/>'); }
+    out.push('<circle class="imp-ring' + stroke + '" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(R * s) + '"/>');
+  } else {
+    const b = bladeSpec(im);
+    out.push('<circle class="imp-ring' + stroke + '" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(R * s) + '"/>');
+    if (b.disc) out.push('<circle class="imp-disc" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(b.disc / 2 * s) + '"/>');
+    for (let j = 0; j < b.n; j++) {
+      const a = sg * phase + 2 * PI * j / b.n, th = b.th * PI / 180, er = [Math.cos(a), Math.sin(a)], et = [-Math.sin(a), Math.cos(a)];
+      const wy = Math.max(Math.abs(Math.cos(th)) * b.W, im.t, 0.0);
+      const tip = wy * (b.taper ? 0.32 : 0.5);
+      const pts = [[b.ri, -wy / 2], [b.ro, -tip], [b.ro, tip], [b.ri, wy / 2]]
+        .map(([r, t]) => q(cx + (r * er[0] + t * et[0]) * s) + ',' + q(cy + (r * er[1] + t * et[1]) * s)).join(' ');
+      out.push('<polygon class="imp-f' + stroke + '" points="' + pts + '"/>');
+    }
+    const hr = Math.max(im.dh, 0.02 * im.D) / 2 * s; out.push('<circle class="imp-hub" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(Math.max(hr, 3)) + '"/>');
+  }
+  out.push('<circle class="shaft" cx="' + q(cx) + '" cy="' + q(cy) + '" r="3"/>');
+  return out.join('');
+}
+
+function top(cfg, res, o) {
+  o = o || {};
+  const g = res.g, im = cfg.imp, bf = res.bf, Wd = g.Wd, Dp = g.Dp, M0 = 78, pw = 330;
+  const s = Math.min(pw / Wd, pw / Dp), tw = Wd * s, td = Dp * s, vbw = Math.max(tw, 200) + 2 * M0 + 30, vbh = td + 2 * M0 - 6;
+  const cx = vbw / 2 - 12, cy = M0 - 6 + td / 2, P = new Placer(), L = { s, cx, cy, vbw, vbh };
+  const stat = [];
+  if (g.shape === 'rect') {
+    stat.push('<rect class="tank-fill" x="' + q(cx - tw / 2) + '" y="' + q(cy - td / 2) + '" width="' + q(tw) + '" height="' + q(td) + '"/><rect class="liq2" x="' + q(cx - tw / 2) + '" y="' + q(cy - td / 2) + '" width="' + q(tw) + '" height="' + q(td) + '"/>');
+  } else stat.push('<circle class="tank-fill" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(tw / 2) + '"/><circle class="liq2" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(tw / 2) + '"/>');
+  /* bafles */
+  if (bf.on) {
+    for (let j = 0; j < bf.n; j++) {
+      const a = 2 * PI * j / bf.n, cs = Math.cos(a), sn = Math.sin(a);
+      const wr = g.shape === 'rect' ? Math.min(Wd / 2 / Math.max(Math.abs(cs), 1e-6), Dp / 2 / Math.max(Math.abs(sn), 1e-6)) : g.R;
+      const r1 = wr - bf.gap - bf.w, r2 = wr - bf.gap, tb = Math.max(bf.w * 0.1, 3 / s);
+      const et = [-sn, cs], er = [cs, sn];
+      const pts = [[r1, -tb / 2], [r2, -tb / 2], [r2, tb / 2], [r1, tb / 2]].map(([r, t]) => q(cx + (r * er[0] + t * et[0]) * s) + ',' + q(cy + (r * er[1] + t * et[1]) * s)).join(' ');
+      stat.push('<polygon class="bf" points="' + pts + '"/>');
+    }
+  }
+  stat.push(g.shape === 'rect' ? '<rect class="tank-wall" x="' + q(cx - tw / 2) + '" y="' + q(cy - td / 2) + '" width="' + q(tw) + '" height="' + q(td) + '" fill="none"/>' : '<circle class="tank-wall" cx="' + q(cx) + '" cy="' + q(cy) + '" r="' + q(tw / 2) + '" fill="none"/>');
+  /* flecha de giro y circulación tangencial (esquemático) */
+  const rr = Math.min(im.D / 2 * 1.35, g.Rb * 0.92) * s, sgn = im.dir === 'ccw' ? -1 : 1;
+  { const a0 = -0.9, a1 = 0.9, ex = cx + rr * Math.cos(sgn * a1 + 0), ey = cy + rr * Math.sin(sgn * a1);
+    const x0 = cx + rr * Math.cos(sgn * a0), y0 = cy + rr * Math.sin(sgn * a0);
+    stat.push('<path class="flow" d="M' + q(x0) + ' ' + q(y0) + 'A' + q(rr) + ' ' + q(rr) + ' 0 0 ' + (sgn > 0 ? 1 : 0) + ' ' + q(ex) + ' ' + q(ey) + '"/>');
+    const tg = sgn * a1 + sgn * PI / 2; stat.push('<path class="flowf" transform="translate(' + q(ex) + ',' + q(ey) + ') rotate(' + q(tg * 180 / PI) + ')" d="M6 0L-4 -3.6V3.6z"/>'); }
+  /* cotas */
+  const dims = [];
+  if (o.dims !== false) {
+    const nm = g.shape === 'rect' ? 'L' : 'T';
+    dims.push(dimH(P, cx - tw / 2, cx + tw / 2, cy + td / 2 + 24, nm + ' = ' + dm(Wd), false));
+    if (g.shape === 'rect') dims.push(dimV(P, cy - td / 2, cy + td / 2, cx + tw / 2 + 24, 'W = ' + dm(Dp), 'right'));
+    dims.push(dimH(P, cx - im.D / 2 * s, cx + im.D / 2 * s, cy - td / 2 - 14, 'D = ' + dm(im.D), true));
+    if (bf.on) { const wr = g.shape === 'rect' ? Wd / 2 : g.R; dims.push(P.text('w = ' + dm(bf.w), cx + (wr - bf.gap - bf.w) * s - 4, cy - 7, [[0, 0, 'end'], [0, 16, 'end'], [0, -16, 'end'], [0, 32, 'end']], 'dimtxt')); }
+  }
+  L.static = stat.join(''); L.dims = dims.join('');
+  return L;
+}
+
+Object.assign(M, { Draw: { side, top, impSideSVG, impTopSVG, sidePointToWorld, Placer, bladeSpec, dm, tr } });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script id="ui">
+/* ====================================================================
+   INTERFAZ — parte A: estado, campos, historial, guardado.
+   (Esta parte abre la IIFE; se cierra al final de 41_ui_b.js.)
+   ==================================================================== */
+(function () {
+'use strict';
+const M = window.MixCore, Dw = M.Draw, { fnum, IMP, IMP_ORDER, FLUIDS, DT_DEFAULT } = M;
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const getP = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+const setP = (o, p, v) => { const ks = p.split('.'), l = ks.pop(); ks.reduce((a, k) => a[k], o)[l] = v; };
+const clone = o => JSON.parse(JSON.stringify(o));
+const r4 = v => Math.round(v * 1e4) / 1e4, r3 = v => Math.round(v * 1e3) / 1e3;
+
+/* ---------- almacenamiento seguro ---------- */
+const mem = {};
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); return v == null ? (mem[k] == null ? null : mem[k]) : v; } catch (e) { return mem[k] == null ? null : mem[k]; } },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { /* modo privado o sin permiso: queda en memoria */ } }
+};
+const K_CFG = 'tanqueAgitado.cfg.v1', K_SAVED = 'tanqueAgitado.saved.v1';
+
+/* ---------- estado ---------- */
+const S = { cfg: M.defaultConfig(), res: null, hist: [], hi: -1, saved: [], phase: 0, cmpA: 'cur', cmpB: '', histTimer: null, rafPending: false, sim: null, mixCfgKey: '' };
+
+/* ---------- validación y mezcla de configuraciones (importar / restaurar) ---------- */
+function mergeCfg(def, src) {
+  if (def === null || typeof def !== 'object') return (typeof src === typeof def && (typeof src !== 'number' || isFinite(src))) ? src : def;
+  const out = {};
+  for (const k of Object.keys(def)) {
+    const d = def[k], s = src && typeof src === 'object' ? src[k] : undefined;
+    if (d !== null && typeof d === 'object') out[k] = mergeCfg(d, s);
+    else if (d === null) out[k] = (s === null || (typeof s === 'number' && isFinite(s))) ? s : null;
+    else out[k] = (typeof s === typeof d && (typeof s !== 'number' || isFinite(s))) ? s : d;
+  }
+  return out;
+}
+function sanitize(c) {
+  const d = M.defaultConfig();
+  if (!IMP[c.imp.type]) c.imp.type = d.imp.type;
+  if (!['cyl', 'rect'].includes(c.tank.shape)) c.tank.shape = 'cyl';
+  if (!['flat', 'tori', 'hemi', 'cone'].includes(c.tank.bottom)) c.tank.bottom = 'flat';
+  if (!['cw', 'ccw'].includes(c.imp.dir)) c.imp.dir = 'cw';
+  if (c.fluid.preset !== 'custom' && !FLUIDS[c.fluid.preset]) c.fluid.preset = 'custom';
+  c.imp.nImp = Math.min(4, Math.max(1, Math.round(c.imp.nImp)));
+  c.imp.nb = Math.min(12, Math.max(1, Math.round(c.imp.nb)));
+  c.baffles.n = Math.min(8, Math.max(0, Math.round(c.baffles.n)));
+  const pos = ['tank.T', 'tank.L', 'tank.W', 'tank.Ht', 'tank.H', 'imp.D', 'imp.W', 'imp.t', 'imp.h', 'imp.L', 'fluid.rho', 'fluid.mu', 'imp.rpm', 'imp.spacing', 'motor.eff'];
+  for (const p of pos) if (!(getP(c, p) > 0)) setP(c, p, getP(d, p));
+  return c;
+}
+
+/* ---------- definición declarativa de campos ---------- */
+const isCyl = c => c.tank.shape === 'cyl', isRect = c => c.tank.shape === 'rect';
+const typ = (...t) => c => t.includes(c.imp.type);
+const notTyp = (...t) => c => !t.includes(c.imp.type);
+const Wlabel = c => ({ rushton: 'Ancho de pala W', paddle: 'Ancho de pala W', pbt: 'Ancho de pala W (sobre el plano inclinado)', hydro: 'Cuerda de pala W', marine: 'Cuerda de pala W', anchor: 'Ancho del brazo', ribbon: 'Ancho de cinta w' })[c.imp.type];
+const nbRange = c => ({ rushton: [2, 12], paddle: [2, 8], pbt: [2, 8], marine: [2, 6], hydro: [2, 6], anchor: [2, 4], ribbon: [1, 2] })[c.imp.type];
+const teqOf = c => M.tankGeom(c.tank).Teq;
+
+const SECTIONS = [
+  { id: 'tanque', title: '1 · Tanque', open: true, fields: [
+    { p: 'tank.shape', t: 'sel', l: 'Forma', opts: [['cyl', 'Cilíndrico vertical'], ['rect', 'Rectangular']] },
+    { p: 'tank.T', l: 'Diámetro T', u: 'm', pos: true, vis: isCyl },
+    { p: 'tank.L', l: 'Largo L', u: 'm', pos: true, vis: isRect },
+    { p: 'tank.W', l: 'Ancho W', u: 'm', pos: true, vis: isRect, help: 'En tanque rectangular se usa un diámetro equivalente T = 2·√(L·W/π) para adimensionalizar.' },
+    { p: 'tank.bottom', t: 'sel', l: 'Fondo', vis: isCyl, opts: [['flat', 'Plano'], ['tori', 'Toriesférico (DIN 28011)'], ['hemi', 'Semiesférico'], ['cone', 'Cónico']] },
+    { p: 'tank.coneAngle', l: 'Ángulo del cono (pared respecto de la horizontal)', u: '°', min: 5, max: 85, vis: c => isCyl(c) && c.tank.bottom === 'cone' },
+    { p: 'tank.Ht', l: 'Altura total', u: 'm', pos: true, help: 'Medida desde el punto más bajo del tanque (incluye el fondo).' },
+    { p: 'tank.H', l: 'Nivel de líquido', u: 'm', pos: true, sl: { min: c => 0.05 * c.tank.Ht, max: c => c.tank.Ht, step: 0.01 } },
+    { t: 'ro', id: 'roVol' }
+  ] },
+  { id: 'bafles', title: '2 · Bafles (rompeolas verticales)', open: true, fields: [
+    { p: 'baffles.on', t: 'chk', l: 'Con bafles' },
+    { p: 'baffles.n', t: 'int', l: 'Cantidad', min: 0, max: 8, vis: c => c.baffles.on },
+    { p: 'baffles.w', l: 'Ancho w', u: 'm', pos: true, vis: c => c.baffles.on },
+    { p: 'baffles.len', l: 'Largo (altura) del bafle', u: 'm', pos: true, vis: c => c.baffles.on },
+    { p: 'baffles.gap', l: 'Separación a la pared', u: 'm', min: 0, vis: c => c.baffles.on },
+    { p: 'baffles.bd', l: 'Distancia al fondo', u: 'm', min: 0, vis: c => c.baffles.on },
+    { t: 'btn', id: 'btnStd', l: 'Medidas estándar', help: 'Estándar: 4 bafles, ancho T/10, altura igual al nivel de líquido, sin separación de la pared (algunos diseños dejan ≈ w/6).' }
+  ] },
+  { id: 'agitador', title: '3 · Agitador', open: true, fields: [
+    { p: 'imp.type', t: 'sel', l: 'Tipo', opts: IMP_ORDER.map(k => [k, IMP[k].name]) },
+    { p: 'imp.D', l: 'Diámetro D', u: 'm', pos: true, sl: { min: c => 0.05 * teqOf(c), max: c => 0.99 * 2 * M.tankGeom(c.tank).Rb, step: 0.005 }, help: c => 'D/T = ' + Dw.tr(c.imp.D / teqOf(c), 3) },
+    { p: 'imp.L', l: 'Largo de pala L', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon'), help: 'D = dh + 2·L: al cambiar uno, el otro se ajusta.' },
+    { p: 'imp.dh', l: 'Diámetro del cubo dh', u: 'm', min: 0, vis: notTyp('anchor', 'ribbon') },
+    { p: 'imp.nb', t: 'int', l: 'Cantidad de palas / brazos', min: c => nbRange(c)[0], max: c => nbRange(c)[1] },
+    { p: 'imp.W', l: Wlabel, u: 'm', pos: true },
+    { p: 'imp.t', l: 'Espesor de pala', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon') },
+    { p: 'imp.theta', l: 'Ángulo de pala (respecto de la horizontal)', u: '°', min: 5, max: 90, vis: typ('pbt', 'hydro') },
+    { p: 'imp.pitch', l: 'Paso / D', min: 0.2, max: 3, vis: typ('marine', 'ribbon') },
+    { p: 'imp.h', l: 'Altura del agitador', u: 'm', pos: true, vis: typ('anchor', 'ribbon') },
+    { p: 'imp.nImp', t: 'int', l: 'Cantidad de impulsores', min: 1, max: 4 },
+    { p: 'imp.spacing', l: 'Separación entre impulsores (centro a centro)', u: 'm', pos: true, vis: c => c.imp.nImp > 1 },
+    { p: 'imp.C', l: 'Distancia del centro del impulsor inferior al fondo', u: 'm', min: 0, sl: { min: () => 0, max: c => c.tank.Ht, step: 0.01 } },
+    { p: 'imp.rpm', l: 'Velocidad', u: 'rpm', pos: true, sl: { min: () => 1, max: c => Math.max(400, Math.ceil(c.imp.rpm / 100) * 100), step: 1 } },
+    { p: 'imp.dir', t: 'sel', l: 'Sentido de giro (visto desde arriba)', opts: [['cw', 'Horario'], ['ccw', 'Antihorario']] },
+    { t: 'note', html: 'Si modifica las palas o acorta los bafles respecto de la geometría de referencia, el efecto sobre Np es una <b>aproximación</b> (se marca en los resultados).' }
+  ] },
+  { id: 'fluido', title: '4 · Fluido', open: true, fields: [
+    { p: 'fluid.preset', t: 'sel', l: 'Fluido tipo (temperatura indicada)', opts: Object.keys(FLUIDS).map(k => [k, FLUIDS[k].label]).concat([['custom', 'Personalizado']]) },
+    { p: 'fluid.rho', l: 'Densidad ρ', u: 'kg/m³', pos: true },
+    { p: 'fluid.mu', l: 'Viscosidad dinámica μ', u: 'mPa·s', scale: 1000, pos: true, help: '1 mPa·s = 1 cP. Los valores de los fluidos tipo son típicos; la viscosidad cambia mucho con la temperatura: edítela si trabaja a otra T.' }
+  ] },
+  { id: 'opc', title: '5 · Sólidos y gas (opcional)', open: false, fields: [
+    { p: 'fluid.solids.on', t: 'chk', l: 'Hay sólidos en suspensión' },
+    { p: 'fluid.solids.rhoS', l: 'Densidad del sólido', u: 'kg/m³', pos: true, vis: c => c.fluid.solids.on },
+    { p: 'fluid.solids.dp', l: 'Tamaño de partícula', u: 'µm', pos: true, vis: c => c.fluid.solids.on },
+    { p: 'fluid.solids.X', l: 'Concentración (masa de sólido / masa de líquido)', u: '%', pos: true, vis: c => c.fluid.solids.on },
+    { t: 'sep' },
+    { p: 'fluid.gas.on', t: 'chk', l: 'Hay aireación (gas)' },
+    { p: 'fluid.gas.Qh', l: 'Caudal de gas', u: 'm³/h', pos: true, vis: c => c.fluid.gas.on, help: 'Caudal volumétrico en las condiciones del tanque.' },
+    { p: 'fluid.gas.coal', t: 'chk', l: 'Líquido coalescente (tipo agua, sin sales ni antiespumante)', vis: c => c.fluid.gas.on }
+  ] },
+  { id: 'fab', title: '6 · Datos del fabricante (opcional)', open: false, fields: [
+    { t: 'note', html: 'Si el fabricante entrega coeficientes de <b>su</b> agitador, cárguelos aquí: reemplazan a la correlación genérica. Vacío = automático.' },
+    { p: 'imp.NpOv', t: 'opt', l: 'Np turbulento (con bafles estándar)' },
+    { p: 'imp.KpOv', t: 'opt', l: 'Kp laminar (Np = Kp/Re)' },
+    { p: 'imp.NqOv', t: 'opt', l: 'Número de bombeo Nq' },
+    { p: 'imp.NpUnb', t: 'opt', l: 'Np turbulento sin bafles', help: 'Con bafles ausentes o parciales se interpola entre este valor y el de bafles completos.' },
+    { p: 'imp.SOv', t: 'opt', l: 'S de Zwietering de su impulsor', help: 'Parámetro de la correlación de velocidad mínima de suspensión.' }
+  ] },
+  { id: 'motor', title: '7 · Motor', open: false, fields: [
+    { p: 'motor.eff', l: 'Rendimiento (motor + reductor)', u: '%', scale: 100, pos: true, max: 1 },
+    { p: 'motor.margin', l: 'Margen de seguridad', u: '%', scale: 100, min: 0, max: 2 }
+  ] }
+];
+const ALL_FIELDS = []; SECTIONS.forEach(s => s.fields.forEach(f => { if (f.p) ALL_FIELDS.push(f); }));
+const valOf = (x, c) => typeof x === 'function' ? x(c) : x;
+
+/* ---------- construcción de los campos ---------- */
+const idOf = p => 'f_' + p.replace(/\./g, '_');
+function fieldHTML(f) {
+  if (f.t === 'sep') return '<hr class="sep">';
+  if (f.t === 'note') return '<div class="note-box">' + f.html + '</div>';
+  if (f.t === 'ro') return '<div class="ro" id="' + f.id + '"></div>';
+  if (f.t === 'btn') return '<div class="fld" data-b="' + f.id + '"><button type="button" class="btn" id="' + f.id + '">' + esc(f.l) + '</button><div class="help">' + f.help + '</div></div>';
+  const id = idOf(f.p), u = f.u ? '<span class="u">' + esc(f.u) + '</span>' : '';
+  if (f.t === 'chk') return '<div class="fld chk" data-f="' + f.p + '"><label><input type="checkbox" id="' + id + '" data-p="' + f.p + '"> <span>' + esc(f.l) + '</span></label></div>';
+  if (f.t === 'sel') return '<div class="fld" data-f="' + f.p + '"><label for="' + id + '"><span>' + esc(f.l) + '</span></label><select id="' + id + '" data-p="' + f.p + '">' + f.opts.map(o => '<option value="' + o[0] + '">' + esc(o[1]) + '</option>').join('') + '</select></div>';
+  const ph = f.t === 'opt' ? ' placeholder="automático"' : '';
+  return '<div class="fld" data-f="' + f.p + '"><label for="' + id + '"><span class="lt">' + (typeof f.l === 'string' ? esc(f.l) : '') + '</span>' + u + '</label>' +
+    '<input type="text" inputmode="decimal" autocomplete="off" id="' + id + '" data-p="' + f.p + '" aria-describedby="' + id + '_m"' + ph + '>' +
+    (f.sl ? '<input type="range" data-sp="' + f.p + '" aria-label="' + esc(typeof f.l === 'string' ? f.l : f.p) + ' (deslizador)">' : '') +
+    '<div class="err" id="' + id + '_m" hidden></div><div class="help" hidden></div></div>';
+}
+function buildInputs() {
+  const host = $('#inputs');
+  host.innerHTML = '<div class="tools" style="margin-bottom:10px">' +
+    '<button class="btn sm" id="btnUndo" type="button" title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button class="btn sm" id="btnRedo" type="button" title="Rehacer (Ctrl+Y)">↷ Rehacer</button>' +
+    '<button class="btn sm" id="btnReset" type="button">Restablecer ejemplo</button><button class="btn sm pri" id="btnCopy" type="button">Copiar resumen</button></div>' +
+    SECTIONS.map(s => '<details class="sec" id="sec_' + s.id + '"' + (s.open ? ' open' : '') + '><summary>' + s.title + '</summary><div class="body">' + s.fields.map(fieldHTML).join('') + '</div></details>').join('');
+  for (const f of ALL_FIELDS) { f.el = $('[data-f="' + f.p + '"]'); f.in = $('[data-p="' + f.p + '"]'); f.sp = $('[data-sp="' + f.p + '"]'); }
+  const std = $('#btnStd'); if (std) std.addEventListener('click', () => { applyStdBaffles(); });
+}
+
+/* ---------- lectura / escritura de campos ---------- */
+function parseNum(s) { const t = String(s == null ? '' : s).trim().replace(/\s/g, '').replace(',', '.'); if (t === '') return NaN; const v = Number(t); return isFinite(v) ? v : NaN; }
+const fmtIn = (v, sc) => v == null ? '' : String(+(v * (sc || 1)).toPrecision(7)).replace('.', ',');
+function limits(f, c) { return { min: valOf(f.min, c), max: valOf(f.max, c) }; }
+function setErr(f, msg) {
+  const e = f.el.querySelector('.err'); if (!e) return;
+  e.hidden = !msg; e.textContent = msg || ''; f.in.classList.toggle('bad', !!msg); f.in.setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+function onFieldInput(f, raw) {
+  const c = S.cfg;
+  if (f.t === 'chk') { setP(c, f.p, !!raw); return commit(f.p); }
+  if (f.t === 'sel') { setP(c, f.p, raw); return commit(f.p); }
+  const isInt = f.t === 'int', sc = f.scale || 1;
+  if (f.t === 'opt' && String(raw).trim() === '') { setErr(f, ''); setP(c, f.p, null); return commit(f.p); }
+  let v = parseNum(raw);
+  if (isNaN(v)) return setErr(f, 'Ingrese un número (use coma o punto decimal).');
+  v = v / sc;
+  const L = limits(f, c);
+  if (f.pos && !(v > 0)) return setErr(f, 'Debe ser mayor que 0.');
+  if (f.t === 'opt' && !(v > 0)) return setErr(f, 'Debe ser mayor que 0 (o dejar vacío).');
+  if (L.min != null && v < L.min - 1e-12) return setErr(f, 'Mínimo: ' + fmtIn(L.min, sc) + '.');
+  if (L.max != null && v > L.max + 1e-12) return setErr(f, 'Máximo: ' + fmtIn(L.max, sc) + '.');
+  if (isInt) v = Math.round(v);
+  setErr(f, ''); setP(c, f.p, v); commit(f.p);
+}
+
+/* coherencias entre campos */
+function hooks(p) {
+  const c = S.cfg, im = c.imp;
+  switch (p) {
+    case 'imp.D': im.L = Math.max(0.001, r4((im.D - im.dh) / 2)); break;
+    case 'imp.L': im.D = r4(im.dh + 2 * im.L); break;
+    case 'imp.dh': if (im.dh >= im.D) im.dh = r4(im.D * 0.9); im.L = Math.max(0.001, r4((im.D - im.dh) / 2)); break;
+    case 'imp.type': {
+      const T = teqOf(c), D = r3(DT_DEFAULT[im.type] * T);
+      Object.assign(im, M.impDefaults(im.type, D, T, Math.min(c.tank.H, c.tank.Ht)), { D, spacing: D });
+      im.NpOv = im.KpOv = im.NqOv = im.NpUnb = im.SOv = null; im.nb = Math.min(Math.max(im.nb, nbRange(c)[0]), nbRange(c)[1]);
+      let msg = 'Se cargó la geometría típica de ' + IMP[im.type].name.toLowerCase() + ' y se borraron los datos del fabricante.';
+      const wall = im.type === 'anchor' || im.type === 'ribbon';
+      if (wall) {   // altura y holgura de fondo que respetan la forma del fondo del tanque (el brazo inferior es recto)
+        const g = M.tankGeom(c.tank), Hl = Math.min(c.tank.H, c.tank.Ht), zb = g.bottomZ(im.D / 2) + 0.02 * T;
+        im.h = r4(Math.max(0.1 * Hl, Math.min(0.8 * Hl, 0.92 * Hl - zb))); im.C = r4(zb + im.h / 2);
+      }
+      if (wall && c.baffles.on) { c.baffles.on = false; S.baffAuto = true; msg += ' Se quitaron los bafles: chocarían con el agitador y no se usan con agitadores de pared.'; }
+      else if (!wall && S.baffAuto && !c.baffles.on) { c.baffles.on = true; if (c.baffles.n < 1) c.baffles.n = 4; msg += ' Se volvieron a activar los bafles.'; }
+      if (!wall) S.baffAuto = false;
+      toast(msg);
+      break; }
+    case 'fluid.preset': if (FLUIDS[c.fluid.preset]) { c.fluid.rho = FLUIDS[c.fluid.preset].rho; c.fluid.mu = FLUIDS[c.fluid.preset].mu; } break;
+    case 'fluid.rho': case 'fluid.mu': c.fluid.preset = 'custom'; break;
+    case 'baffles.on': S.baffAuto = false; if (c.baffles.on && c.baffles.n < 1) c.baffles.n = 4; break;
+    case 'baffles.n': if (c.baffles.n < 1) c.baffles.on = false; break;
+    default: break;
+  }
+}
+function applyStdBaffles() {
+  const c = S.cfg, T = teqOf(c), H = Math.min(c.tank.H, c.tank.Ht);
+  Object.assign(c.baffles, { on: true, n: 4, w: r4(T / 10), len: r4(H), gap: 0, bd: 0 });
+  commit('baffles'); syncInputs(); toast('Bafles estándar: 4 bafles, ancho T/10, altura = nivel.');
+}
+function commit(p) {
+  hooks(p); S.mixStale = true; pushHistSoon(); scheduleRender(); syncInputs();
+}
+
+/* ---------- sincronización modelo → campos ---------- */
+function syncInputs() {
+  const c = S.cfg;
+  for (const f of ALL_FIELDS) {
+    if (!f.el) continue;
+    const vis = f.vis ? f.vis(c) : true; f.el.hidden = !vis;
+    if (typeof f.l === 'function') { const lt = f.el.querySelector('.lt'); if (lt) lt.textContent = f.l(c); }
+    const hp = f.el.querySelector('.help'); if (hp) { const h = valOf(f.help, c); hp.hidden = !h; hp.textContent = h || ''; }
+    if (!vis) continue;
+    const el = f.in, v = getP(c, f.p), focused = document.activeElement === el;
+    if (f.t === 'chk') el.checked = !!v;
+    else if (f.t === 'sel') el.value = v;
+    else if (!focused) { el.value = fmtIn(v, f.scale); const e = f.el.querySelector('.err'); if (e && !e.hidden) setErr(f, ''); }
+    if (f.sp) {
+      const mn = f.sl.min(c), mx = Math.max(f.sl.max(c), mn + f.sl.step);
+      f.sp.min = mn; f.sp.max = mx; f.sp.step = f.sl.step; f.sp.value = Math.min(Math.max(v, mn), mx);
+    }
+  }
+  $('#btnUndo').disabled = S.hi <= 0; $('#btnRedo').disabled = S.hi >= S.hist.length - 1;
+}
+function wireInputs() {
+  const host = $('#inputs');
+  host.addEventListener('input', e => {
+    const t = e.target, p = t.getAttribute('data-p'), sp = t.getAttribute('data-sp');
+    if (sp) { const f = ALL_FIELDS.find(x => x.p === sp); let v = Number(t.value); setErr(f, ''); setP(S.cfg, sp, v); f.in.value = fmtIn(v, f.scale); commit(sp); return; }
+    if (!p) return; const f = ALL_FIELDS.find(x => x.p === p);
+    if (t.type === 'checkbox' || t.tagName === 'SELECT') return;     // se maneja en 'change'
+    onFieldInput(f, t.value);
+  });
+  host.addEventListener('change', e => {
+    const t = e.target, p = t.getAttribute('data-p'); if (!p) return; const f = ALL_FIELDS.find(x => x.p === p);
+    if (t.type === 'checkbox') onFieldInput(f, t.checked); else if (t.tagName === 'SELECT') onFieldInput(f, t.value);
+  });
+  host.addEventListener('focusout', e => { const t = e.target; if (t.getAttribute && t.getAttribute('data-p')) setTimeout(syncInputs, 0); });
+  $('#btnUndo').addEventListener('click', undo); $('#btnRedo').addEventListener('click', redo);
+  $('#btnReset').addEventListener('click', () => { S.cfg = M.defaultConfig(); afterReplace(); pushHist(); toast('Se restableció el ejemplo de apertura.'); });
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+    const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+  });
+}
+
+/* ---------- historial ---------- */
+const snap = () => JSON.stringify(S.cfg);
+function pushHist() { clearTimeout(S.histTimer); S.histTimer = null; const s = snap(); if (S.hist[S.hi] === s) return updUR(); S.hist = S.hist.slice(0, S.hi + 1); S.hist.push(s); if (S.hist.length > 120) S.hist.shift(); S.hi = S.hist.length - 1; store.set(K_CFG, s); updUR(); }
+function pushHistSoon() { clearTimeout(S.histTimer); S.histTimer = setTimeout(pushHist, 450); }
+function updUR() { const u = $('#btnUndo'), r = $('#btnRedo'); if (u) { u.disabled = S.hi <= 0; r.disabled = S.hi >= S.hist.length - 1; } }
+function afterReplace() { S.mixStale = true; S.mixFresh = true; syncInputs(); scheduleRender(); }
+function undo() { if (S.histTimer) pushHist(); if (S.hi > 0) { S.hi--; S.cfg = JSON.parse(S.hist[S.hi]); afterReplace(); store.set(K_CFG, snap()); } }
+function redo() { if (S.histTimer) pushHist(); if (S.hi < S.hist.length - 1) { S.hi++; S.cfg = JSON.parse(S.hist[S.hi]); afterReplace(); store.set(K_CFG, snap()); } }
+
+/* ---------- avisos ---------- */
+let toastT = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3200); }
+
+/* ====================================================================
+   INTERFAZ — parte B: render, resultados, gráficos, simulación, comparación.
+   (Continúa la IIFE abierta en 40_ui_a.js y la cierra al final.)
+   ==================================================================== */
+const ST_TXT = { ok: '', approx: 'Aproximación', oor: 'Estimación fuera de rango', none: 'Sin correlación disponible' };
+const REG_TXT = { lam: 'Laminar (Re < 10)', trans: 'Transición (10 ≤ Re < 10⁴)', turb: 'Turbulento (Re ≥ 10⁴)' };
+const sup = e => String(e).replace(/-/g, '⁻').replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]);
+const F = (v, s) => fnum(v, s || 4);
+const fmtW = w => w == null ? '—' : (w >= 1e4 ? F(w / 1000, 4) + ' kW' : F(w, 4) + ' W');
+const fmtT = t => t == null ? '—' : (t >= 3600 ? F(t / 3600, 3) + ' h' : t >= 120 ? F(t / 60, 3) + ' min' : F(t, 3) + ' s');
+const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ====================== render principal ====================== */
+function scheduleRender() { if (S.rafPending) return; S.rafPending = true; requestAnimationFrame(() => { S.rafPending = false; render(); }); }
+function render() {
+  let res;
+  try { res = M.compute(S.cfg); } catch (e) { return fatal(e); }
+  S.res = res;
+  try {
+    renderSum(res);
+    $('#roVol').innerHTML = res.ok ? '<span>Volumen del líquido</span><b>' + F(res.V, 4) + ' m³</b><span>· total</span><b>' + F(res.Vt, 4) + ' m³</b>' : '<span>—</span>';
+    if (!res.ok) { $('#alerts').innerHTML = '<div class="al warn">' + esc(res.msg) + '</div>'; $('#results').innerHTML = '<div class="al warn">' + esc(res.msg) + '</div>'; return; }
+    renderViz(res); renderAlerts(res); renderResults(res); renderChartP(res); renderSources(res); renderCompare(); mixOnRender(res);
+  } catch (e) { fatal(e); }
+}
+function fatal(e) {
+  console.error(e);
+  $('#alerts').innerHTML = '<div class="al error">Error interno al calcular: ' + esc(e && e.message || e) + '. Pruebe «Restablecer ejemplo».</div>';
+}
+
+/* ====================== barra resumen ====================== */
+function renderSum(res) {
+  const b = $('#sumbar'); if (!res.ok) { b.innerHTML = '<span class="it warn">Complete los datos</span>'; return; }
+  const al = res.alerts, ne = al.filter(a => a.sev === 'error').length, nw = al.filter(a => a.sev === 'warn').length;
+  const it = (k, v, cls) => '<span class="it ' + (cls || '') + '"><small>' + k + '</small> <b>' + v + '</b></span>';
+  const stc = s => s === 'ok' ? '' : s === 'none' ? '' : 'warn';
+  b.innerHTML = it('V líquido', F(res.V, 3) + ' m³') + it('Re', F(res.Re.v, 3) + ' <small>' + ({ lam: 'laminar', trans: 'transición', turb: 'turbulento' })[res.regime] + '</small>') +
+    it('Np', res.Np.v == null ? '—' : F(res.Np.v, 3), stc(res.Np.st)) + it('P eje', fmtW(res.P.v), stc(res.P.st)) +
+    it('Motor', res.motor ? (res.motor.std ? Dw.tr(res.motor.std, 3) + ' kW' : '> serie') : '—', stc(res.P.st)) +
+    it('t95', res.mix.valid ? fmtT(res.mix.t95) : 'sin correlación', res.mix.valid ? stc(res.mix.st) : '') +
+    it('Alertas', ne + ' err · ' + nw + ' avisos', ne ? 'err' : nw ? 'warn' : '');
+}
+
+/* ====================== dibujo ====================== */
+const impBad = res => res.alerts.some(a => a.sev === 'error' && /mpulsor/.test(a.text));
+function renderViz(res) {
+  const cfg = S.cfg, flow = $('#optFlow').checked, dims = $('#optDims').checked;
+  const L = Dw.side(cfg, res, { flow, dims, phase: S.phase, bad: impBad(res) }); S.L = L;
+  const box = $('#sideBox'), ratio = L.vbw / L.vbh;
+  box.style.aspectRatio = L.vbw + '/' + L.vbh; box.style.width = 'min(100%, calc(66vh * ' + ratio.toFixed(4) + '))';
+  for (const id of ['#svgBelow', '#svgAbove']) $(id).setAttribute('viewBox', '0 0 ' + L.vbw + ' ' + L.vbh);
+  $('#svgBelow').innerHTML = L.below;
+  const inj = S.mix.inj ? injMarker(L) : '';
+  $('#svgAbove').innerHTML = L.fixedAbove + L.impHtml + L.flowHtml + L.dims + inj;
+  const cv = $('#tracer'), r = L.rect;
+  cv.style.left = (r.x / L.vbw * 100) + '%'; cv.style.top = (r.y / L.vbh * 100) + '%'; cv.style.width = (r.w / L.vbw * 100) + '%'; cv.style.height = (r.h / L.vbh * 100) + '%';
+  /* vista superior */
+  const T = Dw.top(cfg, res, { dims }); S.LT = T;
+  const tb = $('#topBox'); tb.style.aspectRatio = T.vbw + '/' + T.vbh; tb.style.width = 'min(100%, calc(52vh * ' + (T.vbw / T.vbh).toFixed(4) + '))';
+  $('#svgTop').setAttribute('viewBox', '0 0 ' + T.vbw + ' ' + T.vbh);
+  $('#svgTop').innerHTML = T.static + '<g id="imp-top">' + Dw.impTopSVG(cfg, res, T, S.phase, impBad(res)) + '</g>' + T.dims;
+  const fs = M.flowSpec(cfg, res);
+  $('#flowNote').textContent = 'Flujo predominante: ' + fs.label + (fs.strength < 1 && cfg.imp.type !== 'anchor' && cfg.imp.type !== 'ribbon' ? ' (debilitado: bafles incompletos)' : '') + '. Esquemático, no es CFD.';
+}
+function injMarker(L) {
+  const [x, z] = S.mix.inj; return '<circle class="inj" cx="' + (L.cx + x * L.s).toFixed(1) + '" cy="' + L.yOf(z).toFixed(1) + '" r="5"/>';
+}
+function animFrame(dt) {
+  const res = S.res; if (!res || !res.ok || !S.L) return;
+  const N = S.cfg.imp.rpm / 60, rate = 0.25 + 0.55 * Math.min(1, N / 3);     // rev/s visuales (lentos para no producir efecto estroboscópico)
+  S.phase = (S.phase + 2 * Math.PI * rate * dt) % (2 * Math.PI * 1000);
+  const bad = impBad(res), a = $('#imp-side'), b = $('#imp-top');
+  if (a) a.innerHTML = Dw.impSideSVG(S.cfg, res, S.L, S.phase, bad);
+  if (b && S.LT) b.innerHTML = Dw.impTopSVG(S.cfg, res, S.LT, S.phase, bad);
+}
+
+/* ====================== alertas ====================== */
+function renderAlerts(res) {
+  const order = { error: 0, warn: 1, info: 2 }, al = res.alerts.slice().sort((a, b) => order[a.sev] - order[b.sev]);
+  $('#alerts').innerHTML = al.length ? al.map(a => '<div class="al ' + a.sev + '">' + esc(a.text) + '</div>').join('') : '<div class="al ok">Sin alertas con la configuración actual.</div>';
+}
+
+/* ====================== tarjetas de resultados ====================== */
+function crd(o) {
+  const st = o.st || 'ok', val = o.vtxt != null ? o.vtxt : (o.v == null ? '—' : F(o.v, o.sig || 4));
+  const notes = (o.notes || []).filter(Boolean);
+  return '<div class="card st-' + st + '"><div class="k"><span>' + o.k + '</span>' + (o.src ? '<a class="src" href="#src-' + o.src + '" data-src="' + o.src + '">fuente</a>' : '') + '</div>' +
+    '<div class="v">' + val + (o.u && o.v != null ? ' <small>' + o.u + '</small>' : '') + '</div>' + (o.sub ? '<div class="s2">' + o.sub + '</div>' : '') +
+    (st !== 'ok' ? '<span class="badge">' + ST_TXT[st] + '</span>' : '') +
+    (notes.length ? '<details' + (st === 'none' ? ' open' : '') + '><summary>Ver ' + (notes.length > 1 ? 'notas' : 'nota') + '</summary><ul>' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></details>' : '') + '</div>';
+}
+function renderResults(res) {
+  const im = S.cfg.imp, srcNp = (res.used.find(u => /^np_/.test(u)) || 'power');
+  const g = [];
+  g.push('<h3 class="grp" style="margin-top:0">Potencia y régimen</h3><div class="cards">' +
+    crd({ k: 'Número de Reynolds', v: res.Re.v, sig: 4, vtxt: F(res.Re.v, 4), sub: '<span class="reg">' + REG_TXT[res.regime] + '</span>', src: 're' }) +
+    crd({ k: 'Número de potencia Np', v: res.Np.v, sig: 4, st: res.Np.st, notes: res.Np.notes, src: srcNp, sub: res.manual ? 'incluye datos del fabricante' : '' }) +
+    crd({ k: 'Potencia en el eje' + (im.nImp > 1 ? ' (total)' : ''), v: res.P.v, u: 'W', st: res.P.st, notes: res.P.notes, src: 'power', sub: res.P.v != null ? (res.P.v >= 1000 ? F(res.P.v / 1000, 4) + ' kW' : '') + (im.nImp > 1 && res.P1.v != null ? ' · por impulsor: ' + F(res.P1.v, 4) + ' W' : '') : '' }) +
+    crd({ k: 'Torque', v: res.torque.v, u: 'N·m', st: res.torque.st, notes: res.torque.notes, src: 'power' }) +
+    crd({ k: 'Potencia por volumen P/V', v: res.PV.v, u: 'W/m³', st: res.PV.st, notes: res.PV.notes, src: 'power', sub: res.PV.v != null ? F(res.PV.v / 1000, 3) + ' kW/m³' : '' }) +
+    crd({ k: 'Velocidad de punta', v: res.tip.v, u: 'm/s', src: 'power', sub: 'Fr = ' + F(res.Fr, 3) }) + '</div>');
+  g.push('<h3 class="grp">Bombeo y mezcla</h3><div class="cards">' +
+    crd({ k: 'Número de bombeo Nq', v: res.Nq.v, sig: 3, st: res.Nq.st, notes: res.Nq.notes, src: im.NqOv != null ? 'nq_manual' : 'nq' }) +
+    crd({ k: 'Caudal de bombeo Q' + (im.nImp > 1 ? ' (total)' : ''), v: res.Q.v, u: 'm³/s', st: res.Q.st, notes: res.Q.notes, src: 'nq', sub: res.Q.v != null ? F(res.Q.v * 3600, 4) + ' m³/h' : '' }) +
+    crd({ k: 'Renovaciones por minuto (Q/V)', v: res.turn.v, u: '1/min', st: res.turn.st, notes: res.turn.notes, src: 'nq' }) +
+    (res.mix.valid
+      ? crd({ k: 'Tiempo de mezcla al 95 %', v: res.mix.t95, u: 's', st: res.mix.st, notes: res.mix.notes, src: 'tmix', sub: 't99 = ' + fmtT(res.mix.t99) + ' · mezclado completo (99,9 %) = ' + fmtT(res.mix.t999) + (res.mix.t95 >= 120 ? '<br>t95 = ' + fmtT(res.mix.t95) : '') })
+      : crd({ k: 'Tiempo de mezcla al 95 %', v: null, st: 'none', notes: res.mix.reasons, src: 'tmix' })) + '</div>');
+  if (res.solids) {
+    const s = res.solids;
+    g.push('<h3 class="grp">Sólidos en suspensión</h3><div class="cards">' + (s.Njs
+      ? crd({ k: 'Velocidad mínima de suspensión N_js', v: s.rpm, u: 'rpm', st: s.st, notes: s.notes, src: 'zw', sub: 'N actual / N_js = ' + F(s.margin, 3) + (s.suspended ? ' (suspendido)' : ' — NO suspendido') })
+      : crd({ k: 'Velocidad mínima de suspensión N_js', v: null, st: 'none', notes: s.notes, src: 'zw' })) + '</div>');
+  }
+  if (res.gas) {
+    const q = res.gas;
+    g.push('<h3 class="grp">Gas (aireación)</h3><div class="cards">' +
+      crd({ k: 'Potencia con gas Pg', v: q.Pg, u: 'W', st: q.Pg == null ? 'none' : q.PgSt, notes: q.notes, src: 'gas_pg', sub: q.ratio != null ? 'Pg/P₀ = ' + F(q.ratio, 3) + ' · Q/(N·D³) = ' + F(q.Fl, 3) : '' }) +
+      crd({ k: 'kLa (transferencia de O₂)', v: q.kla.v, u: '1/s', st: q.kla.st, notes: q.kla.notes, src: 'kla', sub: q.kla.v != null ? '= ' + F(q.kla.v * 3600, 4) + ' 1/h · vs = ' + F(q.vs, 3) + ' m/s' : '' }) +
+      crd({ k: 'Inundación del impulsor', vtxt: q.flooded == null ? '—' : (q.flooded ? 'Inundado' : 'No inundado'), st: q.flooded == null ? 'none' : (q.floodSt || 'ok'), notes: q.flooded == null ? ['Sin criterio de inundación verificado para este agitador.'] : ['Fl = ' + F(q.Fl, 3) + ' frente a ' + F(q.FlFlood, 3) + ' (límite de inundación).'], src: 'flood' }) + '</div>');
+  }
+  if (res.motor) {
+    const m = res.motor, mt = S.cfg.motor;
+    g.push('<h3 class="grp">Motor</h3><div class="cards">' + crd({ k: 'Potencia de motor requerida', v: m.Pm / 1000, u: 'kW', st: m.st, notes: m.notes, src: 'motor', sub: 'Normalizado sugerido: <b>' + (m.std ? Dw.tr(m.std, 3) + ' kW' : 'consultar al fabricante') + '</b><br>η = ' + F(mt.eff * 100, 3) + ' % · margen = ' + F(mt.margin * 100, 3) + ' %' }) + '</div>');
+  } else g.push('<h3 class="grp">Motor</h3><div class="cards">' + crd({ k: 'Potencia de motor requerida', v: null, st: 'none', notes: res.P.notes, src: 'motor' }) + '</div>');
+  $('#results').innerHTML = g.join('') + '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm pri" type="button" id="btnCopy2">Copiar resumen de resultados</button></div>';
+  $('#btnCopy2').addEventListener('click', copySummary);
+}
+
+/* ====================== utilidades de gráficos ====================== */
+function niceTicks(a, b, n) {
+  const span = (b - a) || 1, s0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(s0))), nm = s0 / mag, step = (nm < 1.5 ? 1 : nm < 3 ? 2 : nm < 7 ? 5 : 10) * mag, out = [];
+  for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9 * step; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+const tickTxt = v => { const a = Math.abs(v); if (a >= 1e5 || (a > 0 && a < 1e-3)) return fnum(v, 2); return String(+v.toPrecision(4)).replace('.', ','); };
+
+/* ====================== gráfico P vs RPM ====================== */
+function renderChartP(res) {
+  const cfg = S.cfg, log = $('#chLog') && $('#chLog').checked, W = 680, H = 340, ml = 66, mr = 18, mt = 16, mb = 46;
+  const rmax = Math.max(1.6 * cfg.imp.rpm, 30), rmin = log ? rmax / 3000 : 0, n = 200, pts = [];
+  for (let i = 0; i <= n; i++) {
+    const rpm = log ? rmin * Math.pow(rmax / rmin, i / n) : rmax * i / n; if (rpm <= 0) continue;
+    const o = M.powerAt(cfg, rpm / 60, res.ctx); pts.push({ x: rpm, y: o.P, st: o.st });
+  }
+  const ys = pts.filter(p => p.y != null && p.y > 0).map(p => p.y);
+  const host = $('#chartPsvg');
+  if (!ys.length) { host.innerHTML = '<div class="al info">No hay correlación de potencia para esta configuración: no se puede graficar. Cargue Np/Kp del fabricante.</div>'; return; }
+  const ymaxD = Math.max(...ys, res.P.v || 0), yminD = Math.min(...ys);
+  let x0 = log ? rmin : 0, x1 = rmax, y0 = log ? Math.pow(10, Math.floor(Math.log10(yminD))) : 0, y1 = log ? Math.pow(10, Math.ceil(Math.log10(ymaxD))) : ymaxD * 1.08;
+  const X = v => ml + (log ? (Math.log(v) - Math.log(x0)) / (Math.log(x1) - Math.log(x0)) : (v - x0) / (x1 - x0)) * (W - ml - mr);
+  const Y = v => H - mb - (log ? (Math.log(v) - Math.log(y0)) / (Math.log(y1) - Math.log(y0)) : (v - y0) / (y1 - y0)) * (H - mt - mb);
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Potencia en función de las RPM">';
+  const xt = log ? decades(x0, x1) : niceTicks(x0, x1, 7), yt = log ? decades(y0, y1) : niceTicks(y0, y1, 6);
+  for (const v of yt) s += '<path class="gr" d="M' + ml + ' ' + Y(v).toFixed(1) + 'H' + (W - mr) + '"/><text x="' + (ml - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end">' + (log ? '10' + sup(Math.round(Math.log10(v))) : tickTxt(v)) + '</text>';
+  for (const v of xt) s += '<path class="gr" d="M' + X(v).toFixed(1) + ' ' + mt + 'V' + (H - mb) + '"/><text x="' + X(v).toFixed(1) + '" y="' + (H - mb + 15) + '" text-anchor="middle">' + (log ? '10' + sup(Math.round(Math.log10(v))) : tickTxt(v)) + '</text>';
+  s += '<path class="ax" d="M' + ml + ' ' + mt + 'V' + (H - mb) + 'H' + (W - mr) + '"/>';
+  /* límites de régimen */
+  const kN = cfg.fluid.mu / (cfg.fluid.rho * cfg.imp.D * cfg.imp.D) * 60;
+  [[10, 'Re = 10'], [1e4, 'Re = 10⁴']].forEach(([re, lb], i) => { const r = re * kN; if (r > x0 + (log ? 0 : 0.05 * (x1 - x0)) && r < x1) s += '<path class="mk" d="M' + X(r).toFixed(1) + ' ' + mt + 'V' + (H - mb) + '"/><text class="halo" x="' + (X(r) + 4).toFixed(1) + '" y="' + (mt + 12 + 13 * i) + '">' + lb + '</text>'; });
+  /* curva por tramos (continuo = correlación en rango; punteado = aproximación / fuera de rango) */
+  const segs = []; let cur = null, prev = null;
+  for (const p of pts) {
+    if (p.y == null || !(p.y > 0)) { cur = null; prev = null; continue; }
+    const dash = p.st !== 'ok';
+    if (!cur || cur.dash !== dash) { cur = { dash, pts: prev ? [prev] : [] }; segs.push(cur); }
+    cur.pts.push(p); prev = p;
+  }
+  for (const sg of segs) if (sg.pts.length > 1) s += '<path class="ln' + (sg.dash ? ' dash' : '') + '" d="' + sg.pts.map((p, i) => (i ? 'L' : 'M') + X(p.x).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join('') + '"/>';
+  if (res.P.v != null) {
+    const cx = X(cfg.imp.rpm), cy = Y(res.P.v), lab = F(cfg.imp.rpm, 3) + ' rpm · ' + fmtW(res.P.v), right = cx > W * 0.6;
+    s += '<circle class="pt" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="6"/><text class="halo" x="' + (cx + (right ? -10 : 10)).toFixed(1) + '" y="' + (cy - 10).toFixed(1) + '" text-anchor="' + (right ? 'end' : 'start') + '" style="font-weight:600">' + lab + '</text>';
+  }
+  s += '<text x="' + (ml + (W - ml - mr) / 2) + '" y="' + (H - 8) + '" text-anchor="middle">Velocidad del agitador [rpm]</text><text transform="translate(14 ' + (mt + (H - mt - mb) / 2) + ') rotate(-90)" text-anchor="middle">Potencia en el eje [W]</text></svg>';
+  host.innerHTML = s;
+}
+function decades(a, b) { const out = []; for (let e = Math.ceil(Math.log10(a) - 1e-9); e <= Math.floor(Math.log10(b) + 1e-9); e++) out.push(Math.pow(10, e)); return out; }
+
+/* ====================== simulación de mezcla ====================== */
+S.mix = { sim: null, inj: null, pick: false, running: false, speed: 1, k: 1, rel: false, tau95: null, hist: [], done: false, info: '', last: 0, img: null, wasRunning: false };
+const LUTCSS = 'linear-gradient(90deg,' + M.LUT_STOPS.map(s => 'rgb(' + s[1].join(',') + ') ' + (s[0] * 100) + '%').join(',') + ')';
+function buildMixUI() {
+  $('#mixbar').innerHTML =
+    '<div class="mix-top"><strong style="color:var(--pri)">Simulación de mezcla:</strong><button class="btn acc" id="mxInject" type="button">💧 Inyectar colorante</button>' +
+    '<button class="btn sm" id="mxSurf" type="button" title="Inyecta cerca de la superficie, a 60 % del radio">en la superficie</button>' +
+    '<button class="btn" id="mxPlay" type="button" disabled>▶ Iniciar</button><button class="btn" id="mxReset" type="button" disabled>↺ Reiniciar</button><button class="btn" id="mxClear" type="button" disabled>Borrar</button>' +
+    '<span class="seg" id="mxSpeed" role="group" aria-label="Velocidad de la animación"><button type="button" data-s="1" aria-pressed="true">x1</button><button type="button" data-s="5" aria-pressed="false">x5</button><button type="button" data-s="20" aria-pressed="false">x20</button></span></div>' +
+    '<div class="note-box" id="mxHint">Presione «Inyectar colorante» y haga clic en la vista lateral, dentro del líquido, para elegir el punto de inyección.</div>' +
+    '<div class="mxpos" id="mxPos" hidden><span>Punto de inyección:</span><label for="mxX">x [m]</label><input type="text" inputmode="decimal" id="mxX" aria-label="Posición radial x en metros (0 = eje)"><label for="mxZ">z [m]</label><input type="text" inputmode="decimal" id="mxZ" aria-label="Altura z desde el fondo en metros"><button class="btn sm" id="mxApply" type="button">Reinyectar</button></div>' +
+    '<div class="scale"><span>Concentración relativa c/c̄ (c̄ = valor final de mezcla uniforme):</span><span>0</span><div class="bar" style="background:' + LUTCSS + '"></div><span>1 (uniforme)</span><span>2 o más</span></div>' +
+    '<div class="stat" aria-live="off"><div class="it"><div class="k" id="mxTk">Tiempo</div><div class="v" id="mxT">—</div></div><div class="it"><div class="k">Homogeneidad</div><div class="v" id="mxH">—</div></div><div class="it"><div class="k">c máx · c mín (en unidades de c̄)</div><div class="v" id="mxM" style="font-size:.95rem">—</div></div><div class="it"><div class="k">Estado</div><div class="v" id="mxS" style="font-size:.95rem">Sin colorante</div></div></div>';
+  $('#mixui').innerHTML =
+    '<div class="mix-grid"><div><label style="display:flex;gap:6px;align-items:center;font-size:.82rem;min-height:30px"><input type="checkbox" id="mxNines"> Eje en «nueves» (90 %, 99 %, 99,9 %): la correlación es una recta</label><div id="mxChart"><div class="note-box">La curva de homogeneidad en el tiempo aparece acá cuando inyecte el colorante.</div></div></div><div><table class="t"><thead><tr><th>Homogeneidad</th><th>Tiempo (correlación)</th></tr></thead><tbody id="mxTab"></tbody></table><div id="mxNote" class="help" style="font-size:.78rem;color:var(--mut);margin-top:6px"></div></div></div>' +
+    '<div class="legend-note">Visualización aproximada, no es CFD: el colorante se mueve con un campo de velocidades simplificado (axial/radial/tangencial según el agitador) más difusión turbulenta; la masa total se conserva y la escala de tiempo se calibra para llegar al 95 % en t95. Homogeneidad = 1 − máx|c/c̄ − 1| (vale 0 mientras alguna zona tenga el doble de la concentración final o más; la curva de la correlación es la referencia, la simulación sólo se calibra en el 95 %).</div>';
+  $('#mxInject').addEventListener('click', () => { S.mix.pick = !S.mix.pick; pickUI(); });
+  $('#mxSurf').addEventListener('click', () => { if (!S.res || !S.res.ok) return; const g = S.res.g; mixInject(0.6 * g.Wd / 2, 0.92 * S.res.H); });
+  $('#mxPlay').addEventListener('click', () => { const m = S.mix; if (!m.sim) return; if (m.done) return; m.running = !m.running; m.last = 0; mixStatus(); });
+  $('#mxReset').addEventListener('click', () => { if (S.mix.inj) mixInject(S.mix.inj[0], S.mix.inj[1], true); });
+  $('#mxClear').addEventListener('click', mixClear);
+  $('#mxNines').addEventListener('change', () => { if (S.mix.sim) $('#mxChart').innerHTML = mixChart(); });
+  $('#mxApply').addEventListener('click', () => { const x = parseNum($('#mxX').value), z = parseNum($('#mxZ').value); if (isNaN(x) || isNaN(z)) return toast('Ingrese x y z numéricos.'); mixInject(x, z); });
+  $('#mxSpeed').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; S.mix.speed = +b.dataset.s; $$('#mxSpeed button').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); });
+  $('#sideBox').addEventListener('click', ev => {
+    if (!S.mix.pick || !S.L) return;
+    const r = $('#sideBox').getBoundingClientRect(), L = S.L, w = Dw.sidePointToWorld(L, (ev.clientX - r.left) / r.width * L.vbw, (ev.clientY - r.top) / r.height * L.vbh);
+    mixInject(w.x, w.z);
+  });
+}
+function setHint(t) { const e = $('#mxHint'); e.textContent = t; e.hidden = !t; }
+function pickUI() {
+  $('#sideBox').classList.toggle('pick', S.mix.pick); $('#mxInject').classList.toggle('on', S.mix.pick);
+  if (S.mix.pick) { setHint('Haga clic en la vista lateral, dentro del líquido (zona celeste), para soltar el colorante.'); $('#sideBox').scrollIntoView({ block: 'nearest', behavior: 'auto' }); }
+}
+function insideLiquid(res, x, z) { return z > 0.002 && z < res.H - 0.002 && Math.abs(x) < res.g.rAt(z) - 0.002; }
+function mixInject(x, z, keep) {
+  const res = S.res, m = S.mix; if (!res || !res.ok) return;
+  if (!insideLiquid(res, x, z)) { toast('Haga clic dentro del líquido.'); return; }
+  const sim = M.simBuild(S.cfg, res);
+  if (!sim.zones.length) { m.sim = null; setHint('No hay flujo: el impulsor está fuera del líquido. Corrija la geometría para simular.'); return; }
+  const tau95 = M.simCalibrate(sim, x, z, 0.95), mx = res.mix;
+  M.simInject(sim, x, z);
+  m.sim = sim; m.inj = [x, z]; m.tau95 = tau95; m.pick = false; m.done = false; m.hist = [[0, M.simHomog(sim)]]; m.accum = 0;
+  if (mx.valid && tau95) { m.k = mx.t95 / tau95; m.rel = false; }
+  else { m.k = tau95 ? 20 / tau95 : 1; m.rel = true; }
+  m.running = true; pickUI(); void keep;
+  m.img = null; $('#mxPos').hidden = false; $('#mxX').value = fmtIn(r3(x)); $('#mxZ').value = fmtIn(r3(z));
+  setHint(tau95 ? '' : 'La simulación no alcanzó el 95 % en el tiempo máximo: sólo se muestra el movimiento relativo.');
+  mixDraw(); mixStatus(); renderViz(res);
+}
+function mixClear() {
+  const m = S.mix; m.sim = null; m.inj = null; m.running = false; m.done = false; m.hist = []; m.pick = false; pickUI();
+  $('#tracer').style.display = 'none'; $('#mxPos').hidden = true; setHint('Presione «Inyectar colorante» y haga clic en la vista lateral, dentro del líquido, para elegir el punto de inyección.');
+  mixStatus(); if (S.res && S.res.ok) renderViz(S.res);
+}
+let mixDebounce = null;
+function mixOnRender(res) {
+  /* cuando cambia la configuración con colorante activo: se vuelve a inyectar en el mismo punto (con un pequeño retardo) */
+  mixTable(res);
+  if (!S.mixStale) return; S.mixStale = false;
+  if (!S.mix.inj) return;
+  S.mix.wasRunning = S.mix.running; S.mix.running = false;
+  clearTimeout(mixDebounce);
+  mixDebounce = setTimeout(() => {
+    const r = S.res; if (!r || !r.ok || !S.mix.inj) return;
+    let [x, z] = S.mix.inj; if (!insideLiquid(r, x, z)) { x = 0.6 * r.g.Wd / 2; z = 0.9 * r.H; }
+    mixInject(x, z, true);
+  }, 350);
+}
+function mixTable(res) {
+  const mx = res.mix, rows = [[0.95, '95 %'], [0.99, '99 %'], [0.999, 'Mezclado completo (99,9 %)']];
+  const body = $('#mxTab'); if (!body) return;
+  if (!mx.valid) {
+    body.innerHTML = rows.map(r => '<tr><td>' + r[1] + '</td><td class="n">—</td></tr>').join('');
+    $('#mxNote').innerHTML = '<div class="al warn" style="margin-top:4px">Sin correlación disponible: no se muestran tiempos. ' + esc(mx.reasons.join(' ')) + '<br>El cronómetro de la animación es relativo (t/t₉₅ de la simulación).</div>';
+  } else {
+    body.innerHTML = rows.map(r => '<tr><td>' + r[1] + '</td><td class="n">' + fmtT(mx.t95 * Math.log(1 - r[0]) / Math.log(0.05)) + '</td></tr>').join('');
+    $('#mxNote').innerHTML = '<code>t = t95·ln(1−h)/ln(0,05)</code>' + (mx.st !== 'ok' ? '<div class="al warn" style="margin-top:4px">' + esc(ST_TXT[mx.st] + '. ' + mx.notes.join(' ')) + '</div>' : '');
+  }
+}
+function mixStatus() {
+  const m = S.mix, play = $('#mxPlay'), has = !!m.sim;
+  play.disabled = !has || m.done; $('#mxReset').disabled = !has; $('#mxClear').disabled = !has;
+  play.textContent = m.running ? '⏸ Pausar' : (has && m.hist.length > 1 ? '▶ Continuar' : '▶ Iniciar');
+  $('#mxTk').textContent = m.rel ? 'Tiempo relativo t/t₉₅,sim' : 'Tiempo';
+  if (!has) { $('#mxS').textContent = 'Sin colorante'; $('#mxT').textContent = '—'; $('#mxH').textContent = '—'; $('#mxM').textContent = '—'; $('#mxChart').innerHTML = '<div class="note-box">La curva de homogeneidad en el tiempo aparece acá cuando inyecte el colorante.</div>'; return; }
+  $('#mxS').textContent = m.done ? 'Mezclado completo' : m.running ? 'Mezclando…' : 'En pausa';
+  mixStats();
+}
+function mixStats() {
+  const m = S.mix; if (!m.sim) return;
+  const tau = m.sim.tau, h = m.hist.length ? m.hist[m.hist.length - 1][1] : 0;
+  $('#mxT').textContent = m.rel ? F(tau / (m.tau95 || 1), 3) : fmtT(tau * m.k);
+  $('#mxH').textContent = (h * 100 >= 99.95 ? '99,9+' : Dw.tr(h * 100, 3)) + ' %';
+  let cmx = 0, cmn = 1e9; const c = m.sim.c, mk = m.sim.mask; for (let n = 0; n < c.length; n++) if (mk[n]) { if (c[n] > cmx) cmx = c[n]; if (c[n] < cmn) cmn = c[n]; }
+  $('#mxM').textContent = F(cmx, 3) + ' · ' + F(cmn, 3);
+  $('#mxChart').innerHTML = mixChart();
+}
+function mixDraw() {
+  const m = S.mix, sim = m.sim, cv = $('#tracer'); if (!sim) return;
+  if (cv.width !== sim.nx || cv.height !== sim.nz) { cv.width = sim.nx; cv.height = sim.nz; m.img = null; }
+  cv.style.display = 'block';
+  const ctx = cv.getContext('2d'); if (!m.img) m.img = { rgba: new Uint8ClampedArray(sim.nx * sim.nz * 4), id: ctx.createImageData(sim.nx, sim.nz) };
+  M.simRGBA(sim, m.img.rgba);
+  const d = m.img.id.data, nx = sim.nx;
+  for (let k = 0; k < sim.nz; k++) { const src = k * nx * 4, dst = (sim.nz - 1 - k) * nx * 4; for (let j = 0; j < nx * 4; j++) d[dst + j] = m.img.rgba[src + j]; }
+  ctx.putImageData(m.img.id, 0, 0);
+}
+function mixTick(dt) {
+  const m = S.mix; if (!m.sim || !m.running || m.done) return;
+  const sim = m.sim, dTau = Math.min(dt, 0.1) * m.speed / m.k * (m.rel ? 1 : 1);
+  const n = Math.min(900, Math.max(1, Math.ceil(dTau / sim.dt)));
+  M.simStep(sim, n);
+  const h = M.simHomog(sim); m.hist.push([sim.tau, h]);
+  if (m.hist.length > 2500) m.hist = m.hist.filter((_, i) => i % 2 === 0 || i === m.hist.length - 1);
+  if (h >= 0.9995 || sim.tau > 8 * (m.tau95 || 1e9) || sim.steps > 400000) { m.done = true; m.running = false; mixStatus(); }
+  mixDraw(); mixStats();
+}
+function mixChart() {
+  const m = S.mix, res = S.res, mx = res.mix, W = 460, H = 270, ml = 46, mr = 14, mt = 22, mb = 40, nines = !!($('#mxNines') && $('#mxNines').checked);
+  const tf = m.rel ? (1 / (m.tau95 || 1)) : m.k, unit = m.rel ? 't/t₉₅ de la simulación (relativo)' : 'tiempo [s]';
+  const tEnd = (mx.valid && !m.rel) ? mx.t999 * 1.05 : (m.tau95 || 1) * 3 * tf;
+  const tmax = Math.max(tEnd, (m.sim.tau * tf) * 1.02, 1e-9);
+  const ymax = nines ? 3.6 : 1, yv = h => nines ? Math.min(-Math.log10(Math.max(1 - h, 1e-4)), ymax) : h;
+  const X = t => ml + t / tmax * (W - ml - mr), Y = h => H - mb - yv(h) / ymax * (H - mt - mb);
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Homogeneidad en función del tiempo">';
+  const yt = nines ? [[0, '0'], [0.9, '90'], [0.99, '99'], [0.999, '99,9']] : [[0, '0'], [0.25, '25'], [0.5, '50'], [0.75, '75'], [1, '100']];
+  for (const [h, lb] of yt) s += '<path class="gr" d="M' + ml + ' ' + Y(h).toFixed(1) + 'H' + (W - mr) + '"/><text x="' + (ml - 5) + '" y="' + (Y(h) + 4).toFixed(1) + '" text-anchor="end">' + lb + '</text>';
+  for (const t of niceTicks(0, tmax, 5)) s += '<text x="' + X(t).toFixed(1) + '" y="' + (H - mb + 14) + '" text-anchor="middle">' + tickTxt(t) + '</text>';
+  s += '<path class="ax" d="M' + ml + ' ' + mt + 'V' + (H - mb) + 'H' + (W - mr) + '"/>';
+  s += '<path class="mk" d="M' + ml + ' ' + Y(0.95).toFixed(1) + 'H' + (W - mr) + '"/><text class="halo" x="' + (ml + 4) + '" y="' + (Y(0.95) - 4).toFixed(1) + '">95 %</text>';
+  if (mx.valid && !m.rel) {
+    let d = ''; for (let i = 0; i <= 120; i++) { const t = tmax * i / 120, h = 1 - Math.pow(0.05, t / mx.t95); d += (i ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(h).toFixed(1); }
+    s += '<path class="ln dash" d="' + d + '"/>';
+    [[0.95, 't₉₅'], [0.99, 't₉₉'], [0.999, 't₉₉,₉']].forEach(([h, lb]) => {
+      const t = mx.t95 * Math.log(1 - h) / Math.log(0.05), x = X(t).toFixed(1);
+      s += '<path class="mk" d="M' + x + ' ' + mt + 'V' + (H - mb) + '"/><circle cx="' + x + '" cy="' + Y(h).toFixed(1) + '" r="3.5" fill="#aa3b2e"/><text class="halo" x="' + (X(t) - 3).toFixed(1) + '" y="' + (mt - 6) + '" text-anchor="end">' + lb + ' = ' + fmtT(t) + '</text>';
+    });
+  }
+  let d = ''; m.hist.forEach((p, i) => { d += (i ? 'L' : 'M') + X(p[0] * tf).toFixed(1) + ' ' + Y(p[1]).toFixed(1); });
+  s += '<path class="ln acc" d="' + d + '"/>';
+  s += '<text x="' + (ml + (W - ml - mr) / 2) + '" y="' + (H - 5) + '" text-anchor="middle">' + unit + '</text><text transform="translate(11 ' + (mt + (H - mt - mb) / 2) + ') rotate(-90)" text-anchor="middle">homogeneidad [%]' + (nines ? ' (escala de «nueves»)' : '') + '</text></svg>';
+  const sw = (c, dash) => '<svg width="26" height="8" aria-hidden="true" style="vertical-align:middle"><path d="M0 4H26" stroke="' + c + '" stroke-width="2.4"' + (dash ? ' stroke-dasharray="6 4"' : '') + '/></svg> ';
+  return s + '<div class="legend-note" style="font-style:normal">' + sw('#e0791a') + 'simulación' + (mx.valid && !m.rel ? ' &nbsp; ' + sw('#6f8ba3', true) + 'correlación: t = t95·ln(1−h)/ln(0,05)' : '') + '</div>';
+}
+
+/* ====================== comparación y guardado ====================== */
+function loadSaved() { try { const a = JSON.parse(store.get(K_SAVED) || '[]'); S.saved = Array.isArray(a) ? a.filter(x => x && x.cfg && x.name).map(x => ({ id: x.id, name: String(x.name), cfg: sanitize(mergeCfg(M.defaultConfig(), x.cfg)), ts: x.ts })) : []; } catch (e) { S.saved = []; } }
+function persistSaved() { store.set(K_SAVED, JSON.stringify(S.saved)); }
+function buildCompare() {
+  $('#compare').innerHTML =
+    '<div class="tools"><div class="fld" style="flex:1;min-width:180px"><label for="svName"><span>Nombre de la configuración</span></label><input type="text" id="svName" placeholder="Ej.: PBT 90 rpm" maxlength="60"></div>' +
+    '<div style="align-self:end;display:flex;gap:6px;flex-wrap:wrap"><button class="btn pri" id="svSave" type="button">Guardar la actual</button><button class="btn" id="svExp" type="button">Exportar JSON</button><button class="btn" id="svImp" type="button">Importar JSON</button><input type="file" id="svFile" accept=".json,application/json" hidden></div></div>' +
+    '<div id="svList" class="saved"></div>' +
+    '<div class="cmp-ctl" style="margin-top:12px"><div class="fld"><label for="cmpA"><span>Configuración A</span></label><select id="cmpA"></select></div><div class="fld"><label for="cmpB"><span>Configuración B</span></label><select id="cmpB"></select></div></div>' +
+    '<div id="cmpDyn"></div><div id="sumBox" hidden><div class="fld" style="margin-top:8px"><label for="sumTxt"><span>Resumen (seleccione y copie)</span></label><textarea id="sumTxt" rows="10" readonly style="width:100%;font:12px/1.4 ui-monospace,monospace;border:1px solid #b8c4d0;border-radius:8px;padding:8px"></textarea></div></div>';
+  $('#svSave').addEventListener('click', () => {
+    const nm = ($('#svName').value || '').trim() || 'Configuración ' + (S.saved.length + 1);
+    S.saved.push({ id: 'c' + Date.now().toString(36), name: nm, cfg: clone(S.cfg), ts: Date.now() }); persistSaved(); $('#svName').value = '';
+    if (!S.cmpB) S.cmpB = S.saved[S.saved.length - 1].id; refreshCmpLists(); renderCompare(); toast('Guardada: ' + nm);
+  });
+  $('#svExp').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify({ app: 'tanque-agitado', version: 1, cfg: S.cfg, saved: S.saved }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'tanque-agitado.json'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  });
+  $('#svImp').addEventListener('click', () => $('#svFile').click());
+  $('#svFile').addEventListener('change', ev => {
+    const f = ev.target.files[0]; if (!f) return; const rd = new FileReader();
+    rd.onload = () => { try {
+      const o = JSON.parse(rd.result); if (!o || !o.cfg) throw new Error('El archivo no tiene una configuración.');
+      S.cfg = sanitize(mergeCfg(M.defaultConfig(), o.cfg)); if (Array.isArray(o.saved)) { o.saved.forEach(x => { if (x && x.cfg && x.name) S.saved.push({ id: 'i' + Math.random().toString(36).slice(2, 8), name: String(x.name), cfg: sanitize(mergeCfg(M.defaultConfig(), x.cfg)), ts: Date.now() }); }); persistSaved(); }
+      afterReplace(); pushHist(); refreshCmpLists(); toast('Configuración importada.');
+    } catch (e) { toast('No se pudo importar: ' + e.message); } ev.target.value = ''; };
+    rd.readAsText(f);
+  });
+  $('#cmpA').addEventListener('change', e => { S.cmpA = e.target.value; renderCompare(); });
+  $('#cmpB').addEventListener('change', e => { S.cmpB = e.target.value; renderCompare(); });
+  refreshCmpLists();
+}
+function refreshCmpLists() {
+  const opts = '<option value="cur">Configuración actual</option>' + S.saved.map(s => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
+  for (const [id, key] of [['#cmpA', 'cmpA'], ['#cmpB', 'cmpB']]) { const el = $(id); el.innerHTML = opts + (key === 'cmpB' ? '<option value="">(ninguna)</option>' : ''); if (![...el.options].some(o => o.value === S[key])) S[key] = key === 'cmpA' ? 'cur' : ''; el.value = S[key]; }
+  $('#svList').innerHTML = S.saved.length ? S.saved.map(s => '<div class="row"><span class="nm" title="' + esc(s.name) + '">' + esc(s.name) + '</span><button class="btn sm" data-ld="' + s.id + '" type="button">Cargar</button><button class="btn sm" data-dl="' + s.id + '" type="button" aria-label="Eliminar ' + esc(s.name) + '">✕</button></div>').join('') : '<div class="help" style="font-size:.8rem;color:var(--mut)">Todavía no guardó configuraciones. Guarde una, cambie parámetros, guarde otra y compárelas.</div>';
+  $$('#svList [data-ld]').forEach(b => b.addEventListener('click', () => { const s = S.saved.find(x => x.id === b.dataset.ld); if (s) { S.cfg = clone(s.cfg); afterReplace(); pushHist(); toast('Cargada: ' + s.name); } }));
+  $$('#svList [data-dl]').forEach(b => b.addEventListener('click', () => { S.saved = S.saved.filter(x => x.id !== b.dataset.dl); persistSaved(); refreshCmpLists(); renderCompare(); }));
+}
+function cfgByKey(k) { if (k === 'cur') return { name: 'Actual', cfg: S.cfg }; const s = S.saved.find(x => x.id === k); return s ? { name: s.name, cfg: s.cfg } : null; }
+function renderCompare() {
+  const A = cfgByKey(S.cmpA), B = cfgByKey(S.cmpB), host = $('#cmpDyn'); if (!host) return;
+  if (!A || !B) { host.innerHTML = '<div class="al info" style="margin-top:8px">Elija dos configuraciones (A y B) para compararlas. Guarde la actual con el botón de arriba.</div>'; return; }
+  const rA = M.compute(A.cfg), rB = M.compute(B.cfg);
+  const mini = (n, c, r) => '<div class="m"><h4>' + esc(n) + '</h4>' + (r.ok ? (() => { const L = Dw.side(c, r, { dims: false, flow: false, phase: 0 }); return '<svg viewBox="0 0 ' + L.vbw + ' ' + L.vbh + '" style="width:100%;max-height:300px;display:block" role="img" aria-label="Vista lateral de ' + esc(n) + '">' + L.below + L.fixedAbove + L.impHtml + '</svg>'; })() : '<div class="al warn">Datos incompletos</div>') + '</div>';
+  const tag = o => o && o.st && o.st !== 'ok' ? ' <small title="' + ST_TXT[o.st] + '">' + (o.st === 'approx' ? '(aprox.)' : o.st === 'oor' ? '(fuera de rango)' : '(sin correlación)') + '</small>' : '';
+  const rows = [
+    ['Tanque', r => '', c => c.tank.shape === 'cyl' ? 'Cil. T=' + F(c.tank.T, 3) + ' m, ' + ({ flat: 'fondo plano', tori: 'toriesf.', hemi: 'semiesf.', cone: 'cónico' })[c.tank.bottom] : 'Rect. ' + F(c.tank.L, 3) + '×' + F(c.tank.W, 3) + ' m'],
+    ['Agitador', r => '', c => IMP[c.imp.type].name + ', D=' + F(c.imp.D, 3) + ' m, ' + c.imp.nImp + ' imp.'],
+    ['Bafles', r => '', c => c.baffles.on ? c.baffles.n + ' × ' + F(c.baffles.w, 3) + ' m' : 'sin bafles'],
+    ['Velocidad [rpm]', r => r.N * 60, null, 3], ['Volumen líquido [m³]', r => r.V, null, 4], ['Reynolds', r => r.Re.v, null, 4], ['Np', r => r.Np.v, null, 3, r => r.Np],
+    ['Potencia eje [W]', r => r.P.v, null, 4, r => r.P, -1], ['Torque [N·m]', r => r.torque.v, null, 4, r => r.torque, -1], ['P/V [W/m³]', r => r.PV.v, null, 4, r => r.PV, -1],
+    ['Velocidad de punta [m/s]', r => r.tip.v, null, 4], ['Caudal Q [m³/s]', r => r.Q.v, null, 4, r => r.Q, 1], ['Renovaciones [1/min]', r => r.turn.v, null, 4, r => r.turn, 1],
+    ['t95 [s]', r => r.mix.valid ? r.mix.t95 : null, null, 4, r => r.mix.valid ? { st: r.mix.st } : null, -1], ['Motor normalizado [kW]', r => r.motor && r.motor.std, null, 3, null, -1]
+  ];
+  let h = '<div class="minis">' + mini('A · ' + A.name, A.cfg, rA) + mini('B · ' + B.name, B.cfg, rB) + '</div><div style="overflow-x:auto"><table class="t"><thead><tr><th>Variable</th><th>A · ' + esc(A.name) + '</th><th>B · ' + esc(B.name) + '</th><th>B vs A</th></tr></thead><tbody>';
+  for (const [lbl, fn, txt, sig, stf, better] of rows) {
+    let a, b, da = '', cls = ['', ''], d = '';
+    if (txt) { a = rA.ok ? esc(txt(A.cfg)) : '—'; b = rB.ok ? esc(txt(B.cfg)) : '—'; }
+    else {
+      const va = rA.ok ? fn(rA) : null, vb = rB.ok ? fn(rB) : null;
+      a = va == null ? '—' : F(va, sig) + (stf && stf(rA) ? tag(stf(rA)) : ''); b = vb == null ? '—' : F(vb, sig) + (stf && stf(rB) ? tag(stf(rB)) : '');
+      if (va != null && vb != null && va !== 0) { const pc = (vb - va) / Math.abs(va) * 100; d = (pc > 0 ? '+' : '') + F(pc, 3) + ' %'; if (better && Math.abs(pc) > 0.5) cls[1] = (pc * better > 0) ? 'better' : 'worse'; }
+    }
+    void da; h += '<tr><td>' + lbl + '</td><td class="' + (txt ? '' : 'n ') + cls[0] + '">' + a + '</td><td class="' + (txt ? '' : 'n ') + cls[1] + '">' + b + '</td><td class="n">' + d + '</td></tr>';
+  }
+  host.innerHTML = h + '</tbody></table></div><div class="help" style="font-size:.76rem;color:var(--mut);margin-top:4px">Verde = mejora de B respecto de A (menos potencia, más caudal, menos tiempo); naranja = empeora. No indica que sea la mejor opción de proceso.</div>';
+}
+
+/* ====================== fuentes ====================== */
+function vcls(v) { return /NO verificad|Valor típico|Verificación parcial/.test(v) ? 'tip' : /^(Criterio)/.test(v) ? 'app' : /^Dato/.test(v) ? 'usr' : 'sec'; }
+function srcItem(k) {
+  const s = M.SOURCES[k]; if (!s) return '';
+  return '<div class="src-item" id="src-' + k + '"><h4>' + esc(s.n) + '</h4><dl><dt>Fórmula</dt><dd><code>' + esc(s.f) + '</code></dd><dt>Fuente</dt><dd>' + esc(s.s) + '</dd><dt>Rango</dt><dd>' + esc(s.r) + '</dd><dt>Estado</dt><dd><span class="vtag ' + vcls(s.v) + '">' + esc(s.v) + '</span></dd></dl></div>';
+}
+function renderSources(res) {
+  const key = res.used.join(',') + '|' + S.cfg.imp.type; if (S.srcKey === key) return; S.srcKey = key;
+  const used = res.used.filter(k => M.SOURCES[k]), others = Object.keys(M.SOURCES).filter(k => !used.includes(k));
+  $('#sources').innerHTML = '<div class="note-box">Cada resultado usa las correlaciones de abajo. <b>Verificado en fuente secundaria</b> significa que el valor se contrastó, durante el desarrollo, con una página o documento técnico (no con el artículo original). Lo marcado <b>NO verificado</b> es un valor típico de bibliografía que usted debería confirmar con el fabricante. No se inventaron coeficientes: lo que no tiene fuente devuelve «Sin correlación disponible».</div>' +
+    '<h3 class="grp">Usadas en el cálculo actual</h3>' + used.map(srcItem).join('') +
+    '<details id="srcOther"><summary style="cursor:pointer;color:var(--pri2);margin:8px 0">Otras correlaciones y criterios disponibles (' + others.length + ')</summary>' + others.map(srcItem).join('') + '</details>';
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a.src'); if (!a) return; e.preventDefault();
+  const el = document.getElementById('src-' + a.dataset.src); if (!el) return toast('Esa fuente no está en el catálogo.');
+  const d = el.closest('details'); if (d) d.open = true; el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
+  el.style.outline = '3px solid #7bb6e0'; setTimeout(() => { el.style.outline = ''; }, 2200);
+});
+
+/* ====================== verificación del ejemplo (cálculo independiente) ====================== */
+function renderSelfCheck() {
+  /* Fórmulas escritas aparte, a partir de los datos crudos del ejemplo (sin usar el motor) */
+  const rho = 998.2, mu = 0.001002, T = 2, H = 2, D = 0.67, N = 90 / 60, Np = 1.27, PI = Math.PI;
+  const V = PI / 4 * T * T * H, Re = rho * N * D * D / mu, P = Np * rho * Math.pow(N, 3) * Math.pow(D, 5);
+  const nq = 0.80 + (D / T - 0.30) / 0.10 * (0.68 - 0.80), Q = nq * N * Math.pow(D, 3);
+  const t95 = 5.2 * Math.pow(T, 1.5) * Math.pow(H, 0.5) / (Math.pow(Np, 1 / 3) * N * D * D);
+  const ref = [
+    ['Volumen del líquido [m³]', V, r => r.V], ['Reynolds', Re, r => r.Re.v], ['Potencia [W]', P, r => r.P.v], ['Torque [N·m]', P / (2 * PI * N), r => r.torque.v],
+    ['P/V [W/m³]', P / V, r => r.PV.v], ['Velocidad de punta [m/s]', PI * D * N, r => r.tip.v], ['Nq (interp. D/T = 0,335)', nq, r => r.Nq.v], ['Caudal Q [m³/s]', Q, r => r.Q.v],
+    ['Renovaciones [1/min]', Q * 60 / V, r => r.turn.v], ['t95 [s]', t95, r => r.mix.t95], ['t99 [s]', t95 * Math.log(0.01) / Math.log(0.05), r => r.mix.t99], ['Mezclado completo 99,9 % [s]', t95 * Math.log(0.001) / Math.log(0.05), r => r.mix.t999],
+    ['Potencia de motor [W] (η 90 %, margen 20 %)', P * 1.2 / 0.9, r => r.motor.Pm]
+  ];
+  const res = M.compute(M.defaultConfig()); let allOk = true;
+  const rows = ref.map(([lbl, v, f]) => { const a = f(res), diff = Math.abs(a - v) / Math.abs(v), ok = diff < 1e-6; if (!ok) allOk = false; return '<tr><td>' + lbl + '</td><td class="n">' + F(a, 6) + '</td><td class="n">' + F(v, 6) + '</td><td class="n ' + (ok ? 'chk-ok' : 'chk-bad') + '">' + (ok ? '✔ ' : '✖ ') + fnum(diff * 100, 2) + ' %</td></tr>'; }).join('');
+  $('#selfcheck').innerHTML = '<div class="al ' + (allOk ? 'ok' : 'error') + '">' + (allOk ? 'El ejemplo coincide con el cálculo independiente en todas las variables.' : 'Hay diferencias entre el motor y el cálculo independiente.') + '</div>' +
+    '<p style="font-size:.84rem;margin:8px 0">Ejemplo: tanque cilíndrico de 2 m de diámetro y 2 m de líquido, agua a 20 °C, 4 bafles estándar, PBT de 4 palas a 45°, D = 0,67 m, 90 rpm (la altura total de 2,5 m es un supuesto: no afecta a los resultados). Columna «motor» = valores de esta app; columna «independiente» = fórmulas escritas aparte con los datos crudos. Además, el repositorio incluye un contraste con la librería de Python <i>fluids</i> (volúmenes de todos los fondos y tiempo de mezcla).</p>' +
+    '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Variable</th><th>Esta app</th><th>Independiente</th><th>Diferencia</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+/* ====================== copiar resumen ====================== */
+function copySummary() {
+  if (!S.res) return; const txt = M.summaryText(S.cfg, S.res);
+  const fallback = () => { $('#sumBox').hidden = false; const t = $('#sumTxt'); t.value = txt; t.focus(); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* sin permiso */ } toast(ok ? 'Resumen copiado.' : 'Seleccione el texto de «Guardar y comparar» y cópielo (Ctrl+C).'); if (!ok) t.scrollIntoView({ block: 'center' }); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast('Resumen copiado al portapapeles.'), fallback); else fallback();
+}
+
+/* ====================== bucle de animación ====================== */
+let lastTs = 0, accAnim = 0;
+function loop(ts) {
+  const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.1) : 0; lastTs = ts;
+  try {
+    if ($('#optSpin').checked) { accAnim += dt; if (accAnim >= 1 / 30) { animFrame(accAnim); accAnim = 0; } }
+    mixTick(dt);
+  } catch (e) { console.error(e); S.mix.running = false; }
+  requestAnimationFrame(loop);
+}
+
+/* ====================== arranque ====================== */
+function init() {
+  /* restaurar la última configuración */
+  try { const raw = store.get(K_CFG); if (raw) S.cfg = sanitize(mergeCfg(M.defaultConfig(), JSON.parse(raw))); } catch (e) { S.cfg = M.defaultConfig(); }
+  loadSaved();
+  buildInputs(); wireInputs();
+  $('#chartP').innerHTML = '<label style="display:flex;gap:6px;align-items:center;font-size:.85rem;min-height:32px"><input type="checkbox" id="chLog"> Escala log-log (muestra el cambio de pendiente entre régimen laminar y turbulento)</label><div id="chartPsvg"></div><div class="legend-note">Línea continua: correlación dentro de su rango. Línea punteada: aproximación o fuera de rango. Líneas verticales: límites de régimen (Re = 10 y 10⁴).</div>';
+  $('#chLog').addEventListener('change', () => { if (S.res && S.res.ok) renderChartP(S.res); });
+  buildMixUI(); buildCompare(); renderSelfCheck();
+  ['#optFlow', '#optDims'].forEach(id => $(id).addEventListener('change', () => { if (S.res && S.res.ok) renderViz(S.res); }));
+  if (REDUCED) $('#optSpin').checked = false;
+  $('#fab').addEventListener('click', () => $('#vizpanel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }));
+  $('#btnCopy').addEventListener('click', copySummary);
+  const mq = window.matchMedia('(max-width: 1099px)'), place = () => {
+    const lay = $('.layout'), out = $('.col-out'), al = $('#alerts'), vz = $('#vizpanel');
+    if (mq.matches) { lay.insertBefore(al, $('#inputs')); lay.insertBefore(vz, $('#inputs')); }
+    else { out.insertBefore(vz, out.firstChild); out.insertBefore(al, out.firstChild); }
+  };
+  place(); if (mq.addEventListener) mq.addEventListener('change', place);
+  pushHist(); syncInputs(); render();
+  requestAnimationFrame(loop);
+  window.__app = { S, M, render, scheduleRender, syncInputs, mixInject, mixClear, undo, redo, copySummary };
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+
+</script>
+</body>
+</html>

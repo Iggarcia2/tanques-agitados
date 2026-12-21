@@ -1,0 +1,132 @@
+/* Pruebas del motor de index.html (sin dependencias). Uso: node tests/run.js  (o: npm test) */
+const fs = require('fs'), path = require('path');
+const { loadCore } = require('./dump_engine.js');
+const M = loadCore(), html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+let pass = 0, fail = 0;
+const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✖ ' + msg); } };
+const near = (a, b, tol, msg) => ok(a != null && isFinite(a) && Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), msg + ' (obtenido ' + a + ', esperado ' + b + ')');
+const sec = t => console.log('· ' + t);
+const mk = f => { const c = M.defaultConfig(); f && f(c); return c; };
+const setType = (c, t) => { const T = M.tankGeom(c.tank).Teq, D = Math.round(M.DT_DEFAULT[t] * T * 1e3) / 1e3; Object.assign(c.imp, M.impDefaults(t, D, T, c.tank.H), { type: t, D, spacing: D }); };
+
+sec('Ejemplo de apertura (cálculo directo, sin el motor)');
+{
+  const rho = 998.2, mu = 0.001002, N = 1.5, D = 0.67, T = 2, H = 2, Np = 1.27, r = M.compute(M.defaultConfig());
+  near(r.Re.v, rho * N * D * D / mu, 1e-12, 'Re');
+  near(r.P.v, Np * rho * N ** 3 * D ** 5, 1e-12, 'P');
+  near(r.torque.v, r.P.v / (2 * Math.PI * N), 1e-12, 'torque');
+  near(r.tip.v, Math.PI * D * N, 1e-12, 'velocidad de punta');
+  near(r.V, Math.PI * 1 * 2, 1e-12, 'volumen');
+  near(r.PV.v, r.P.v / r.V, 1e-12, 'P/V');
+  const nq = 0.80 + (D / T - 0.30) / 0.10 * (0.68 - 0.80); near(r.Nq.v, nq, 1e-12, 'Nq interpolado');
+  near(r.Q.v, nq * N * D ** 3, 1e-12, 'Q'); near(r.turn.v, r.Q.v * 60 / r.V, 1e-12, 'renovaciones/min');
+  const t95 = 5.2 * T ** 1.5 * H ** 0.5 / (Math.cbrt(Np) * N * D * D);
+  near(r.mix.t95, t95, 1e-12, 't95'); near(r.mix.t99, t95 * Math.log(0.01) / Math.log(0.05), 1e-12, 't99'); near(r.mix.t999, t95 * Math.log(0.001) / Math.log(0.05), 1e-12, 't99,9');
+  near(r.motor.Pm, r.P.v * 1.2 / 0.9, 1e-12, 'motor'); ok(r.motor.std === 1.1, 'motor normalizado 1,1 kW');
+  ok(r.regime === 'turb' && r.Np.st === 'ok' && r.mix.st === 'ok', 'régimen turbulento, estados ok'); ok(r.alerts.length === 0, 'sin alertas en el ejemplo');
+}
+
+sec('Volúmenes por tipo de fondo (fórmulas cerradas)');
+{
+  const V = (bottom, ang) => M.tankGeom({ shape: 'cyl', T: 2, L: 2, W: 2, bottom, coneAngle: ang || 45, Ht: 3, H: 2 });
+  near(V('flat').Vtot, Math.PI * 3, 1e-12, 'plano');
+  near(V('hemi').Vtot, 2 / 3 * Math.PI + Math.PI * 2, 1e-6, 'semiesférico = 2/3·π·R³ + cilindro');
+  near(V('cone', 45).Vtot, Math.PI / 3 * 1 * 1 + Math.PI * 2, 1e-6, 'cónico 45°');
+  near(V('cone', 60).hb, Math.tan(Math.PI / 3), 1e-12, 'altura del cono 60°');
+  const t = V('tori');   // la comparación con fluids está en tests/verificar_ejemplo.py
+  near(t.hb, 2 - Math.sqrt(1.8 ** 2 - 0.8 ** 2), 1e-12, 'altura del fondo DIN 28011 = Rc − √((Rc−rk)² − (R−rk)²)');
+  let prev = 0, mono = true; for (let h = 0; h <= 3; h += 0.05) { const v = t.Vof(h); if (v < prev - 1e-12) mono = false; prev = v; } ok(mono, 'V(h) creciente en el toriesférico');
+  const rr = M.tankGeom({ shape: 'rect', T: 2, L: 3, W: 2, bottom: 'flat', coneAngle: 45, Ht: 3, H: 2 }); near(rr.Vof(2), 12, 1e-12, 'rectangular'); near(rr.Teq, 2 * Math.sqrt(6 / Math.PI), 1e-12, 'diámetro equivalente');
+}
+
+sec('Np(Re): continuidad y regímenes');
+{
+  const c = M.defaultConfig(), res = M.compute(c); let maxJump = 0, prev = null;
+  for (let lg = -1; lg <= 6; lg += 0.02) { const N = Math.pow(10, lg) * c.fluid.mu / (c.fluid.rho * c.imp.D ** 2); const o = M.npAt(c, N, res.ctx); if (prev != null) maxJump = Math.max(maxJump, Math.abs(Math.log(o.Np / prev))); prev = o.Np; }
+  ok(maxJump < 0.12, 'Np continuo en Re = 0,1…10⁶ (salto máx. por paso ' + maxJump.toFixed(3) + ')');
+  const lam = M.npAt(c, 1 * c.fluid.mu / (c.fluid.rho * c.imp.D ** 2), res.ctx); near(lam.Np * 1, 43.2 / 1, 1e-9, 'laminar Np = Kp/Re (Kp 43,2, Re = 1)');
+  ok(M.npAt(c, 1e4 * c.fluid.mu / (c.fluid.rho * c.imp.D ** 2), res.ctx).regime === 'turb', 'Re = 10⁴ es turbulento');
+}
+
+sec('Estados de validez: nunca un número sin aviso');
+{
+  const a = M.compute(mk(c => { setType(c, 'anchor'); c.baffles.on = false; }));
+  ok(a.P.v == null && a.P.st === 'none', 'ancla turbulenta → sin correlación'); ok(!a.mix.valid, 'ancla: sin tiempo de mezcla'); ok(a.motor == null, 'ancla: sin motor');
+  const lam = M.compute(mk(c => { setType(c, 'anchor'); c.baffles.on = false; c.fluid.rho = 1261; c.fluid.mu = 1.41; c.imp.rpm = 0.1; }));
+  ok(lam.regime === 'lam' && lam.P.v > 0 && lam.P.st === 'oor', 'ancla laminar: Kp con extrapolación → fuera de rango');
+  const nb = M.compute(mk(c => { c.baffles.on = false; }));
+  ok(nb.Np.st === 'oor' && /cota superior/i.test(nb.Np.notes.join(' ')), 'sin bafles: Np es una cota superior (fuera de rango)'); ok(!nb.mix.valid, 'sin bafles: sin tiempo de mezcla'); ok(nb.alerts.some(x => /vórtice/.test(x.text)), 'sin bafles: alerta de vórtice');
+  const nbm = M.compute(mk(c => { c.baffles.on = false; c.imp.NpUnb = 0.9; })); ok(nbm.Np.v < M.compute(M.defaultConfig()).Np.v && nbm.Np.st !== 'ok', 'Np sin bafles cargado por el usuario: interpola (aprox.)');
+  const sh = M.compute(mk(c => { c.baffles.len = 1; })); ok(sh.Np.st !== 'ok' && sh.alerts.some(x => /cubren sólo/.test(x.text)), 'bafles acortados: aproximación y aviso');
+  const rect = M.compute(mk(c => { c.tank.shape = 'rect'; c.tank.L = 2; c.tank.W = 1.5; })); ok(!rect.mix.valid, 'rectangular: sin tiempo de mezcla'); ok(rect.V === 2 * 1.5 * 2, 'rectangular: volumen');
+  const ov = M.compute(mk(c => { c.imp.NpOv = 2; })); near(ov.Np.v, 2, 1e-12, 'Np del fabricante reemplaza'); ok(ov.manual, 'marcado como dato del usuario');
+  const out = M.compute(mk(c => { c.imp.D = 1.9; })); ok(out.alerts.some(x => x.sev === 'error' && /pared|bafles/.test(x.text)), 'D grande: choque con pared/bafles');
+  const dt = M.compute(mk(c => { c.imp.D = 1.4; c.baffles.on = false; })); ok(dt.alerts.some(x => /D\/T/.test(x.text)), 'D/T fuera de lo habitual');
+  const liq = M.compute(mk(c => { c.imp.C = 2.2; })); ok(liq.alerts.some(x => x.sev === 'error' && /fuera del líquido/.test(x.text)), 'impulsor fuera del líquido');
+  const col = M.compute(mk(c => { c.imp.nImp = 2; c.imp.spacing = 0.05; })); ok(col.alerts.some(x => x.sev === 'error' && /chocan entre sí/.test(x.text)), 'impulsores que chocan entre sí');
+  const bot = M.compute(mk(c => { c.imp.C = 0.05; })); ok(bot.alerts.some(x => x.sev === 'error' && /fondo/.test(x.text)), 'impulsor contra el fondo');
+  const visc = M.compute(mk(c => { c.fluid.rho = 1261; c.fluid.mu = 1.41; c.imp.rpm = 20; })); ok(visc.alerts.some(x => /innecesarios/.test(x.text)), 'bafles con fluido muy viscoso: aviso');
+  const bad = M.compute(mk(c => { c.imp.D = 0; })); ok(!bad.ok, 'datos inválidos → ok:false, sin excepción');
+}
+
+sec('Sólidos (Zwietering), gas (Michel–Miller, Van\'t Riet) y motor');
+{
+  const c = mk(c => { setType(c, 'rushton'); c.imp.D = 1; c.imp.C = 0.5; c.imp.nb = 6; c.imp.W = 0.2; c.fluid.solids = { on: true, rhoS: 2650, dp: 200, X: 1 }; });
+  const r = M.compute(c), nu = 0.001002 / 998.2, S = 4.1;
+  const Njs = S * nu ** 0.1 * (200e-6) ** 0.2 * (9.80665 * (2650 - 998.2) / 998.2) ** 0.45 * 1 ** 0.13 / 1 ** 0.85;
+  near(r.solids.Njs, Njs, 1e-9, 'N_js de Zwietering, Rushton T/D = 2'); ok(r.solids.st === 'ok', 'Zwietering en rango: ok');
+  const pbt = M.compute(mk(c => { c.fluid.solids = { on: true, rhoS: 2650, dp: 200, X: 1 }; })); ok(pbt.solids.st === 'none' && pbt.solids.Njs == null, 'PBT: sin S verificado → sin correlación');
+  const pbt2 = M.compute(mk(c => { c.fluid.solids = { on: true, rhoS: 2650, dp: 200, X: 1 }; c.imp.SOv = 6; })); ok(pbt2.solids.Njs > 0, 'PBT con S del usuario → calcula');
+  const g = M.compute(mk(c => { setType(c, 'rushton'); c.imp.rpm = 150; c.fluid.gas = { on: true, Qh: 30, coal: true }; })).gas;
+  const base = M.compute(mk(c => { setType(c, 'rushton'); c.imp.rpm = 150; })), N = 2.5, D = base.D, Q = 30 / 3600;
+  const Pg = Math.min(base.P.v, 0.783 * Math.pow(base.P.v ** 2 * N * D ** 3 / Q ** 0.56, 0.459)); near(g.Pg, Pg, 1e-9, 'Pg de Michel–Miller'); ok(g.Pg <= base.P.v, 'Pg ≤ P₀');
+  const area = Math.PI, vs = Q / area, kla = 0.026 * Math.pow(Pg / base.V, 0.4) * Math.pow(vs, 0.5); near(g.kla.v, kla, 1e-9, "kLa de Van't Riet (coalescente)");
+  const nc = M.compute(mk(c => { setType(c, 'rushton'); c.imp.rpm = 150; c.fluid.gas = { on: true, Qh: 30, coal: false }; })).gas; near(nc.kla.v, 0.002 * Math.pow(Pg / base.V, 0.7) * Math.pow(vs, 0.2), 1e-9, 'kLa no coalescente');
+  const fl = M.compute(mk(c => { setType(c, 'rushton'); c.imp.rpm = 30; c.fluid.gas = { on: true, Qh: 300, coal: true }; })).gas; ok(fl.flooded === true, 'inundación a bajas rpm y mucho gas');
+  const pg = M.compute(mk(c => { c.fluid.gas = { on: true, Qh: 30, coal: true }; })); ok(pg.gas.PgSt === 'oor', 'gas con PBT: potencia con gas fuera de rango');
+}
+
+sec('Simulación del colorante');
+{
+  for (const [lbl, f] of [['ejemplo', null], ['rushton', c => setType(c, 'rushton')], ['ancla', c => { setType(c, 'anchor'); c.baffles.on = false; }], ['cónico', c => { c.tank.bottom = 'cone'; c.tank.Ht = 3; }], ['2 impulsores', c => { c.imp.nImp = 2; c.imp.spacing = 0.8; }]]) {
+    const cfg = mk(f), res = M.compute(cfg), sim = M.simBuild(cfg, res), { nx, nz, Fx, Fz, mask } = sim, nc = nx + 1;
+    let div = 0, leak = 0;
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) if (mask[i + nx * k]) div = Math.max(div, Math.abs(Fx[i + 1 + nc * k] - Fx[i + nc * k] + Fz[i + nx * (k + 1)] - Fz[i + nx * k]));
+    for (let k = 0; k < nz; k++) for (let i = 0; i <= nx; i++) if (!((i > 0 && mask[i - 1 + nx * k]) && (i < nx && mask[i + nx * k]))) leak = Math.max(leak, Math.abs(Fx[i + nc * k]));
+    for (let k = 0; k <= nz; k++) for (let i = 0; i < nx; i++) if (!((k > 0 && mask[i + nx * (k - 1)]) && (k < nz && mask[i + nx * k]))) leak = Math.max(leak, Math.abs(Fz[i + nx * k]));
+    ok(div < 1e-12, lbl + ': flujo de divergencia nula (' + div.toExponential(1) + ')'); ok(leak === 0, lbl + ': sin flujo a través de paredes');
+    const tau = M.simCalibrate(sim, 0.6 * sim.R, 0.8 * res.H, 0.95); ok(tau > 0, lbl + ': calibra el 95 %');
+    M.simInject(sim, 0.6 * sim.R, 0.8 * res.H); const m0 = M.simMass(sim); near(m0 / sim.nf, 1, 1e-12, lbl + ': masa inicial = nº de celdas (c̄ = 1)');
+    let hPrev = -1, mono = true; for (let s = 0; s < 40; s++) { M.simStep(sim, 100); const h = M.simHomog(sim); if (h < hPrev - 1e-9) mono = false; hPrev = h; }
+    near(M.simMass(sim), m0, 1e-12, lbl + ': masa conservada'); ok(mono, lbl + ': homogeneidad no decrece'); let mn = 1e9; for (let n = 0; n < sim.c.length; n++) if (mask[n]) mn = Math.min(mn, sim.c[n]); ok(mn >= -1e-12, lbl + ': concentración no negativa');
+  }
+  const cfg = M.defaultConfig(), res = M.compute(cfg), sim = M.simBuild(cfg, res), tau95 = M.simCalibrate(sim, 0.6 * sim.R, 1.6, 0.95), k = res.mix.t95 / tau95;
+  M.simInject(sim, 0.6 * sim.R, 1.6); let t = 0, found = null; while (sim.steps < 20000 && found == null) { M.simStep(sim, 5); if (M.simHomog(sim) >= 0.95) found = sim.tau * k; }
+  near(found, res.mix.t95, 0.02, 'la animación llega al 95 % en el t95 de la correlación');
+}
+
+sec('Todas las combinaciones sin errores ni NaN (cálculo + dibujo)');
+{
+  let n = 0, badc = 0;
+  for (const shape of ['cyl', 'rect']) for (const bottom of ['flat', 'tori', 'hemi', 'cone']) for (const t of M.IMP_ORDER) for (const nI of [1, 3]) for (const baf of [true, false]) {
+    if (shape === 'rect' && bottom !== 'flat') continue;
+    const cfg = mk(c => { c.tank.shape = shape; c.tank.bottom = bottom; c.tank.Ht = 2.8; c.tank.L = 2.4; c.tank.W = 1.6; c.baffles.on = baf; setType(c, t); c.imp.nImp = nI; c.imp.spacing = 0.7; });
+    cfg.fluid.solids = { on: n % 2 === 0, rhoS: 2650, dp: 200, X: 3 }; cfg.fluid.gas = { on: n % 3 === 0, Qh: 20, coal: n % 2 === 0 };
+    let r; try { r = M.compute(cfg); const L = M.Draw.side(cfg, r, { flow: true, phase: 1 }), T = M.Draw.top(cfg, r, {});
+      const txt = L.below + L.fixedAbove + L.impHtml + L.flowHtml + L.dims + T.static + T.dims + M.Draw.impTopSVG(cfg, r, T, 1, false) + M.summaryText(cfg, r) + JSON.stringify(r.alerts);
+      if (/NaN|undefined|Infinity/.test(txt)) { badc++; console.log('  NaN en', shape, bottom, t, nI, baf); }
+      const vals = [r.Re.v, r.P.v, r.Q.v, r.mix.t95, r.motor && r.motor.Pm].filter(v => v != null); if (vals.some(v => !isFinite(v))) { badc++; console.log('  no finito en', shape, bottom, t, nI, baf); }
+    } catch (e) { badc++; console.log('  excepción', shape, bottom, t, nI, baf, e.message); }
+    n++;
+  }
+  ok(badc === 0, n + ' combinaciones sin errores (problemas: ' + badc + ')');
+  const f = M.fnum; ok(f(2, 3) === '2,00' && f(0.67, 3) === '0,670' && f(577.6557, 4) === '577,7' && f(6.7e5, 3) === '6,70·10⁵' && f(1234567, 4) === '1,235·10⁶', 'formato numérico en español');
+}
+
+sec('Textos obligatorios en la interfaz');
+for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
+  ok(html.includes(s), 'index.html contiene «' + s + '»');
+ok(!/<script[^>]+src=/.test(html) && !/<link[^>]+href=["']https?:/.test(html) && !/@import/.test(html), 'archivo autocontenido: sin scripts ni estilos externos');
+
+console.log('\n' + (fail ? '✖ ' + fail + ' fallas, ' : '✔ ') + pass + ' comprobaciones correctas');
+process.exit(fail ? 1 : 0);

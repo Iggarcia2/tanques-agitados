@@ -1,0 +1,25 @@
+name: Pruebas
+on:
+  push:
+  pull_request:
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pruebas del motor, la simulación y los textos obligatorios
+        run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Contraste independiente con la librería fluids
+        run: |
+          pip install fluids
+          python tests/verificar_ejemplo.py
+      - name: La documentación de correlaciones está al día
+        run: |
+          node tests/gen_correlaciones.js
+          git diff --exit-code docs/correlaciones.md

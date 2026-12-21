@@ -1,0 +1,14 @@
+{
+  "name": "tanques-agitados",
+  "version": "1.0.0",
+  "description": "Predimensionamiento interactivo de tanques agitados: un solo archivo HTML, sin dependencias.",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:py": "python3 tests/verificar_ejemplo.py",
+    "docs": "node tests/gen_correlaciones.js",
+    "serve": "python3 -m http.server 8080"
+  }
+}
