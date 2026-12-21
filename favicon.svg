@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="Tanques agitados - Mezcla y agitación">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2b2117"/><stop offset="1" stop-color="#100b07"/></linearGradient>
+ <linearGradient id="glow" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#ea580c"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
+ <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+</defs>
+<rect x="3" y="3" width="186" height="186" rx="36" fill="url(#bg)" stroke="#fb923c" stroke-opacity="0.36" stroke-width="2"/>
+<g stroke="#8f7a6b" stroke-opacity=".16" stroke-width="1">
+ <path d="M32 24V168M64 24V168M96 24V168M128 24V168M160 24V168M24 32H168M24 64H168M24 96H168M24 128H168M24 160H168"/>
+</g>
+<circle cx="96" cy="104" r="55" fill="#fb923c" fill-opacity=".08" filter="url(#shadow)"/>
+<path d="M50 72h92" stroke="#fb923c" stroke-width="2" stroke-dasharray="5 5" opacity=".45"/>
+<g fill="none" stroke="#fb923c" stroke-width="3" stroke-linecap="round" opacity=".45">
+ <path d="M76 112c-16 0-20-30-2-32"/>
+ <path d="M116 112c16 0 20-30 2-32"/>
+</g>
+<g fill="none" stroke="url(#glow)" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M44 50v98h104V50" stroke-width="7"/>
+ <path d="M55 62v76M137 62v76" stroke-width="5" opacity=".6"/>
+</g>
+<path d="M96 28v84" stroke="#fb923c" stroke-width="5" stroke-linecap="round"/>
+<rect x="86" y="22" width="20" height="12" rx="3" fill="url(#glow)"/>
+<path d="M68 104l24 4v8l-20-2zM124 104l-24 4v8l20-2z" fill="url(#glow)"/>
+<circle cx="96" cy="112" r="5" fill="#fb923c"/>
+<path d="M52 160h88" stroke="#fb923c" stroke-width="3" opacity=".5" stroke-linecap="round"/>
+</svg>

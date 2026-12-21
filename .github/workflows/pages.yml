@@ -22,10 +22,10 @@ jobs:
         with:
           node-version: 20
       - run: npm test
-      - name: Preparar el sitio (sólo index.html)
+      - name: Preparar el sitio (index.html e íconos)
         run: |
           mkdir _site
-          cp index.html .nojekyll _site/
+          cp index.html favicon.svg apple-touch-icon.png .nojekyll _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

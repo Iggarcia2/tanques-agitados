@@ -57,6 +57,7 @@ Supuestos del ejemplo que no estaban en el pedido: altura total del tanque 2,5 m
 
 ```
 index.html                    La app completa (HTML + CSS + JS en un solo archivo)
+favicon.svg                   Ícono de la pestaña (y apple-touch-icon.png para accesos directos)
 tests/run.js                  109 comprobaciones del motor, la simulación y la interfaz (Node, sin dependencias)
 tests/dump_engine.js          Carga el motor desde index.html para las pruebas
 tests/verificar_ejemplo.py    Contraste independiente con la librería fluids
@@ -87,7 +88,7 @@ git remote add origin https://github.com/Iggarcia2/tanques-agitados.git
 git push -u origin main
 ```
 
-Luego, en el repositorio: **Settings → Pages → Build and deployment → Source: GitHub Actions**. El flujo `pages.yml` corre las pruebas y publica `index.html` en cada push a `main`.
+Luego, en el repositorio: **Settings → Pages → Build and deployment → Source: GitHub Actions**. El flujo `pages.yml` corre las pruebas y publica `index.html` y sus íconos en cada push a `main`.
 
 ## Límites conocidos
 
