@@ -33,6 +33,8 @@ Aplicación web en español, en **un solo archivo HTML** (sin dependencias, sin 
 
 **Alertas.** Choques entre piezas, impulsor fuera del líquido, riesgo de vórtice sin bafles, bafles innecesarios con viscosidad alta, D/T fuera del rango usual, entre otras.
 
+**Buscar el mejor agitador.** Con el tanque, los bafles y el fluido definidos, prueba tipos, cantidad de palas, ángulo o paso y diámetros (un solo impulsor), a igual t95, potencia o rpm, y muestra una tabla ordenable con un botón «Aplicar». Compara como líquido solo. Con la correlación de mezcla usada, a igual potencia el t95 depende del diámetro y no del tipo; el tipo cambia las rpm y el torque.
+
 **Funciones.** Guardar y comparar dos configuraciones (con minidibujos), deshacer y rehacer, restablecer el ejemplo, copiar un resumen de texto, exportar e importar la configuración en JSON. Se recuerda la última configuración en el navegador.
 
 ## Ejemplo de apertura
@@ -58,7 +60,7 @@ Supuestos del ejemplo que no estaban en el pedido: altura total del tanque 2,5 m
 ```
 index.html                    La app completa (HTML + CSS + JS en un solo archivo)
 favicon.svg                   Ícono de la pestaña (y apple-touch-icon.png para accesos directos)
-tests/run.js                  109 comprobaciones del motor, la simulación y la interfaz (Node, sin dependencias)
+tests/run.js                  119 comprobaciones del motor, la simulación y la interfaz (Node, sin dependencias)
 tests/dump_engine.js          Carga el motor desde index.html para las pruebas
 tests/verificar_ejemplo.py    Contraste independiente con la librería fluids
 tests/gen_correlaciones.js    Genera docs/correlaciones.md desde el catálogo de la app
@@ -71,7 +73,7 @@ docs/verificacion-ejemplo.md  Resultados del contraste del ejemplo y de los vol�
 ## Pruebas
 
 ```bash
-npm test            # 109 comprobaciones, sólo requiere Node 18 o superior
+npm test            # 119 comprobaciones, sólo requiere Node 18 o superior
 npm run test:py     # contraste con fluids: pip install fluids
 npm run docs        # regenera docs/correlaciones.md
 ```

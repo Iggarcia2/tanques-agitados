@@ -232,6 +232,7 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
       <h2>Mezcla: curva de homogeneidad y tiempos <span class="tag">Visualización aproximada, no es CFD</span></h2>
       <div id="mixui" class="mix"></div>
     </div>
+    <div class="panel" id="optpanel"><h2>Buscar el mejor agitador</h2><div id="optimizer"></div></div>
     <div class="panel" id="respanel"><h2>Resultados</h2><div id="results"></div></div>
     <div class="panel"><h2>Potencia en función de las RPM</h2><div id="chartP"></div></div>
     <div class="panel"><h2>Guardar y comparar configuraciones</h2><div id="compare"></div></div>
@@ -821,7 +822,67 @@ function summaryText(cfg, res) {
   return L.join('\n');
 }
 
-Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime });
+/* ---------- búsqueda del mejor agitador ---------- */
+/* Prueba tipos, palas, ángulos / pasos y diámetros (un solo impulsor) con el tanque, los bafles y el fluido dados.
+   Todas las opciones se comparan a igual t95, igual potencia o igual rpm. Los D/T quedan dentro del rango de cada tipo. */
+const SEARCH = [
+  { type: 'rushton', nb: [4, 6, 8], dt: [0.3, 0.33, 0.4, 0.45, 0.5] },
+  { type: 'pbt', nb: [3, 4, 6], theta: [30, 45, 60], dt: [0.3, 0.33, 0.4, 0.45, 0.5] },
+  { type: 'paddle', nb: [2, 4, 6], dt: [0.5, 0.6, 0.7] },
+  { type: 'marine', nb: [3, 4], pitch: [1, 1.5], dt: [0.2, 0.25, 0.33, 0.4] },
+  { type: 'hydro', nb: [3, 4], dt: [0.25, 0.33, 0.4, 0.45, 0.5] },
+  { type: 'anchor', nb: [2], dt: [0.9, 0.95] },
+  { type: 'ribbon', nb: [1, 2], pitch: [0.5, 1], dt: [0.9, 0.95] }
+];
+function candidate(base, type, D, extra) {
+  const g = tankGeom(base.tank), T = g.Teq, H = Math.min(base.tank.H, base.tank.Ht);
+  const c = JSON.parse(JSON.stringify(base));
+  Object.assign(c.imp, M.impDefaults(type, D, T, H), extra, { type, D, nImp: 1, spacing: D, NpOv: null, KpOv: null, NqOv: null, NpUnb: null, SOv: null });
+  if (type === 'anchor' || type === 'ribbon') {   // misma altura y holgura de fondo que usa la interfaz
+    const zb = g.bottomZ(D / 2) + 0.02 * T;
+    c.imp.h = M.r4(Math.max(0.1 * H, Math.min(0.8 * H, 0.92 * H - zb))); c.imp.C = M.r4(zb + c.imp.h / 2);
+  }
+  c.fluid.solids.on = false; c.fluid.gas.on = false;   // se compara como líquido solo
+  return c;
+}
+/* Devuelve las rpm que dan el objetivo (null si no se puede) */
+function solveRpm(c, basis, target) {
+  if (basis === 'rpm') return target;
+  const g = tankGeom(c.tank), T = g.Teq, H = Math.min(c.tank.H, c.tank.Ht), D = c.imp.D;
+  const ctx = { T, bf: bafflesInfo(c, g, H), rect: g.shape === 'rect' };
+  let N = 1.5;
+  for (let i = 0; i < 40; i++) {
+    const np = npAt(c, N, ctx); if (np.Np == null) return null;
+    const next = basis === 't95'
+      ? 5.2 * Math.pow(T, 1.5) * Math.pow(H, 0.5) / (Math.pow(np.Np, 1 / 3) * D * D * target)
+      : N * Math.cbrt(target / (np.Np * c.fluid.rho * Math.pow(N, 3) * Math.pow(D, 5)));
+    if (!(next > 0) || !isFinite(next)) return null;
+    if (Math.abs(next / N - 1) < 1e-9) return next * 60;
+    N = next;
+  }
+  return null;   // no converge (salto de Np en la transición)
+}
+function optimize(cfg, opt) {
+  const basis = opt.basis, target = opt.target, rows = [], skipped = { noData: 0, clash: 0 };
+  if (!(target > 0)) return { rows, skipped, total: 0 };
+  const T = tankGeom(cfg.tank).Teq; let total = 0;
+  for (const s of SEARCH) for (const nb of s.nb) for (const theta of s.theta || [null]) for (const pitch of s.pitch || [null]) for (const dt of s.dt) {
+    const extra = { nb }; if (theta != null) extra.theta = theta; if (pitch != null) extra.pitch = pitch;
+    const c = candidate(cfg, s.type, M.r3(dt * T), extra); total++;
+    const rpm = solveRpm(c, basis, target);
+    if (rpm == null || rpm < 0.5 || rpm > 1500) { skipped.noData++; continue; }
+    c.imp.rpm = rpm;
+    const r = compute(c);
+    if (!r.ok || r.P.v == null || (basis === 't95' && !r.mix.valid)) { skipped.noData++; continue; }
+    if (r.alerts.some(a => a.sev === 'error')) { skipped.clash++; continue; }
+    rows.push({ imp: c.imp, type: s.type, nb, theta, pitch, D: c.imp.D, DT: r.DT, rpm, P: r.P.v, torque: r.torque.v, tip: r.tip.v,
+      t95: r.mix.valid ? r.mix.t95 : null, motor: r.motor.std, st: worst(r.P.st, r.mix.valid ? r.mix.st : null),
+      vortex: r.alerts.some(a => /vórtice/.test(a.text)) });
+  }
+  return { rows, skipped, total };
+}
+
+Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ====================================================================
@@ -1372,6 +1433,7 @@ const SECTIONS = [
     { t: 'btn', id: 'btnStd', l: 'Medidas estándar', help: 'Estándar: 4 bafles, ancho T/10, altura igual al nivel de líquido, sin separación de la pared (algunos diseños dejan ≈ w/6).' }
   ] },
   { id: 'agitador', title: '3 · Agitador', open: true, fields: [
+    { t: 'btn', id: 'btnBest', l: 'Buscar el mejor agitador', help: 'Prueba todos los tipos, palas y diámetros con el tanque, los bafles y el fluido actuales.' },
     { p: 'imp.type', t: 'sel', l: 'Tipo', opts: IMP_ORDER.map(k => [k, IMP[k].name]) },
     { p: 'imp.D', l: 'Diámetro D', u: 'm', pos: true, sl: { min: c => 0.05 * teqOf(c), max: c => 0.99 * 2 * M.tankGeom(c.tank).Rb, step: 0.005 }, help: c => 'D/T = ' + Dw.tr(c.imp.D / teqOf(c), 3) },
     { p: 'imp.L', l: 'Largo de pala L', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon'), help: 'D = dh + 2·L: al cambiar uno, el otro se ajusta.' },
@@ -1444,6 +1506,7 @@ function buildInputs() {
     SECTIONS.map(s => '<details class="sec" id="sec_' + s.id + '"' + (s.open ? ' open' : '') + '><summary>' + s.title + '</summary><div class="body">' + s.fields.map(fieldHTML).join('') + '</div></details>').join('');
   for (const f of ALL_FIELDS) { f.el = $('[data-f="' + f.p + '"]'); f.in = $('[data-p="' + f.p + '"]'); f.sp = $('[data-sp="' + f.p + '"]'); }
   const std = $('#btnStd'); if (std) std.addEventListener('click', () => { applyStdBaffles(); });
+  $('#btnBest').addEventListener('click', () => { runSearch(); $('#optpanel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }); });
 }
 
 /* ---------- lectura / escritura de campos ---------- */
@@ -1587,7 +1650,7 @@ function render() {
     renderSum(res);
     $('#roVol').innerHTML = res.ok ? '<span>Volumen del líquido</span><b>' + F(res.V, 4) + ' m³</b><span>· total</span><b>' + F(res.Vt, 4) + ' m³</b>' : '<span>—</span>';
     if (!res.ok) { $('#alerts').innerHTML = '<div class="al warn">' + esc(res.msg) + '</div>'; $('#results').innerHTML = '<div class="al warn">' + esc(res.msg) + '</div>'; return; }
-    renderViz(res); renderAlerts(res); renderResults(res); renderChartP(res); renderSources(res); renderCompare(); mixOnRender(res);
+    renderViz(res); renderAlerts(res); renderResults(res); renderChartP(res); renderSources(res); renderCompare(); renderSearch(); mixOnRender(res);
   } catch (e) { fatal(e); }
 }
 function fatal(e) {
@@ -1960,6 +2023,69 @@ function renderCompare() {
   host.innerHTML = h + '</tbody></table></div><div class="help" style="font-size:.76rem;color:var(--mut);margin-top:4px">Verde = mejora de B respecto de A (menos potencia, más caudal, menos tiempo); naranja = empeora. No indica que sea la mejor opción de proceso.</div>';
 }
 
+/* ====================== búsqueda del mejor agitador ====================== */
+const OPT_BASIS = {
+  t95: { label: 'igual tiempo de mezcla (t95)', unit: 's', from: r => r.mix.valid ? r.mix.t95 : null, sort: 'P' },
+  power: { label: 'igual potencia en el eje', unit: 'W', from: r => r.P.v, sort: 't95' },
+  rpm: { label: 'iguales rpm', unit: 'rpm', from: r => r.N * 60, sort: 'P' }
+};
+const OPT_COLS = [['rpm', 'rpm'], ['P', 'Potencia [W]'], ['torque', 'Torque [N·m]'], ['t95', 't95 [s]'], ['tip', 'V. punta [m/s]'], ['motor', 'Motor [kW]']];
+const O = { out: null, key: '', sort: 'P', asc: true, all: false };
+const optKey = () => JSON.stringify([S.cfg.tank, S.cfg.baffles, S.cfg.fluid, S.cfg.motor]);
+function buildSearch() {
+  $('#optimizer').innerHTML =
+    '<p style="font-size:.84rem;margin:0 0 8px">Con el tanque, los bafles y el fluido actuales, prueba tipos de agitador, cantidad de palas, ángulo o paso y diámetros (un solo impulsor).</p>' +
+    '<div class="cmp-ctl"><div class="fld"><label for="opBasis"><span>Comparar todos a</span></label><select id="opBasis">' + Object.keys(OPT_BASIS).map(k => '<option value="' + k + '">' + OPT_BASIS[k].label + '</option>').join('') + '</select></div>' +
+    '<div class="fld"><label for="opTarget"><span>Valor objetivo</span><span class="u" id="opUnit">s</span></label><input type="text" inputmode="decimal" autocomplete="off" id="opTarget" placeholder="el del diseño actual"></div>' +
+    '<button class="btn acc" id="opRun" type="button">Buscar el mejor agitador</button>' +
+    '<label style="display:flex;gap:6px;align-items:center;font-size:.85rem;min-height:40px"><input type="checkbox" id="opOor"> Incluir estimaciones fuera de rango</label></div>' +
+    '<div id="opOut"></div>';
+  $('#opBasis').addEventListener('change', () => { $('#opUnit').textContent = OPT_BASIS[$('#opBasis').value].unit; $('#opTarget').value = ''; O.out = null; $('#opOut').innerHTML = ''; });
+  $('#opRun').addEventListener('click', runSearch);
+  $('#opOor').addEventListener('change', renderSearch);
+  $('#opOut').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.sort) { O.asc = O.sort === b.dataset.sort ? !O.asc : true; O.sort = b.dataset.sort; renderSearch(); }
+    else if (b.dataset.more) { O.all = !O.all; renderSearch(); }
+    else if (b.dataset.apply) {
+      const row = O.out.rows[Number(b.dataset.apply)];
+      S.cfg.imp = Object.assign(clone(row.imp), { rpm: Math.round(row.rpm * 100) / 100, dir: S.cfg.imp.dir });
+      afterReplace(); pushHist(); toast('Agitador aplicado. Con «Deshacer» volvés al anterior.');
+    }
+  });
+}
+function runSearch() {
+  const basis = $('#opBasis').value, B = OPT_BASIS[basis], out = $('#opOut');
+  let target = parseNum($('#opTarget').value);
+  if (!(target > 0)) {
+    const r = M.compute(S.cfg); target = r.ok ? B.from(r) : null;
+    if (target > 0) $('#opTarget').value = String(Number(target.toPrecision(4))).replace('.', ',');
+  }
+  if (!(target > 0)) { O.out = null; out.innerHTML = '<div class="al warn" style="margin-top:8px">El diseño actual no tiene ese dato. Escriba un valor objetivo o compare a iguales rpm.</div>'; return; }
+  O.out = M.optimize(S.cfg, { basis, target }); O.key = optKey(); O.sort = B.sort; O.asc = true; O.all = false;
+  renderSearch();
+}
+function renderSearch() {
+  const out = $('#opOut'); if (!out || !O.out) return;
+  const oor = $('#opOor').checked, k = O.sort;
+  const list = O.out.rows.map((r, i) => [r, i]).filter(x => oor || x[0].st !== 'oor')
+    .sort((a, b) => { const x = a[0][k], y = b[0][k]; if (x == null || y == null) return (x == null) - (y == null); const d = +x.toPrecision(6) - +y.toPrecision(6); return (O.asc ? d : -d) || a[0].torque - b[0].torque; });
+  const stale = optKey() !== O.key ? '<div class="al warn" style="margin-top:8px">Cambiaron el tanque, los bafles, el fluido o el motor: vuelva a buscar.</div>' : '';
+  const info = list.length + ' opciones a la vista de ' + O.out.total + ' probadas. Descartadas: ' + O.out.skipped.noData + ' sin correlación válida para este criterio y ' + O.out.skipped.clash + ' por choques o piezas fuera del líquido' +
+    (oor ? '.' : '; ' + (O.out.rows.length - list.length) + ' ocultas por estar fuera de rango.');
+  const multi = S.cfg.fluid.solids.on || S.cfg.fluid.gas.on ? ' <b>La búsqueda compara como líquido solo: no considera sólidos ni gas.</b>' : '';
+  if (!list.length) { out.innerHTML = stale + '<div class="al warn" style="margin-top:8px">Ninguna opción cumple. ' + info + ' Pruebe otro criterio o incluya las fuera de rango.' + multi + '</div>'; return; }
+  const name = r => IMP[r.type].name + ' · ' + r.nb + (r.type === 'anchor' ? ' brazos' : r.type === 'ribbon' ? ' cinta(s)' : ' palas') +
+    (r.type === 'pbt' ? ' · ' + r.theta + '°' : '') + (r.pitch != null ? ' · paso/D ' + F(r.pitch, 2) : '');
+  const th = c => '<th aria-sort="' + (k === c[0] ? (O.asc ? 'ascending' : 'descending') : 'none') + '"><button type="button" class="btn sm" data-sort="' + c[0] + '">' + c[1] + (k === c[0] ? (O.asc ? ' ▲' : ' ▼') : '') + '</button></th>';
+  const rows = (O.all ? list : list.slice(0, 15)).map(([r, i], n) => '<tr><td class="n">' + (n + 1) + '</td><td>' + esc(name(r)) + (r.st !== 'ok' ? ' <small>(' + (r.st === 'approx' ? 'aprox.' : 'fuera de rango') + ')</small>' : '') + (r.vortex ? ' <small>⚠ vórtice</small>' : '') + '<br><button type="button" class="btn sm pri" data-apply="' + i + '">Aplicar</button></td>' +
+    '<td class="n">' + F(r.D, 3) + '</td>' + OPT_COLS.map(c => '<td class="n">' + (r[c[0]] == null ? '—' : F(r[c[0]], c[0] === 'motor' ? 3 : 4)) + '</td>').join('') + '</tr>').join('');
+  out.innerHTML = stale + '<p class="help" style="font-size:.78rem;color:var(--mut);margin:8px 0">' + info + multi + ' Toque el título de una columna para ordenar.</p>' +
+    '<div style="overflow-x:auto"><table class="t"><thead><tr><th>#</th><th>Agitador</th><th>D [m]</th>' + OPT_COLS.map(th).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    (list.length > 15 ? '<button type="button" class="btn sm" data-more="1" style="margin-top:6px">' + (O.all ? 'Ver sólo las 15 primeras' : 'Ver las ' + list.length) + '</button>' : '') +
+    '<div class="note-box" style="margin-top:8px"><b>Cómo leerlo:</b> con la correlación de tiempo de mezcla usada (Grenville y Nienow), a igual potencia y diámetro todos los tipos mezclan en el mismo tiempo: la potencia depende sobre todo del <b>diámetro</b> (más grande, menos potencia). El tipo y las palas cambian las rpm y el <b>torque</b>, que define el tamaño del reductor. No evalúa corte, dispersión de gas ni suspensión de sólidos.</div>';
+}
+
 /* ====================== fuentes ====================== */
 function vcls(v) { return /NO verificad|Valor típico|Verificación parcial/.test(v) ? 'tip' : /^(Criterio)/.test(v) ? 'app' : /^Dato/.test(v) ? 'usr' : 'sec'; }
 function srcItem(k) {
@@ -2026,7 +2152,7 @@ function init() {
   buildInputs(); wireInputs();
   $('#chartP').innerHTML = '<label style="display:flex;gap:6px;align-items:center;font-size:.85rem;min-height:32px"><input type="checkbox" id="chLog"> Escala log-log (muestra el cambio de pendiente entre régimen laminar y turbulento)</label><div id="chartPsvg"></div><div class="legend-note">Línea continua: correlación dentro de su rango. Línea punteada: aproximación o fuera de rango. Líneas verticales: límites de régimen (Re = 10 y 10⁴).</div>';
   $('#chLog').addEventListener('change', () => { if (S.res && S.res.ok) renderChartP(S.res); });
-  buildMixUI(); buildCompare(); renderSelfCheck();
+  buildMixUI(); buildCompare(); buildSearch(); renderSelfCheck();
   ['#optFlow', '#optDims'].forEach(id => $(id).addEventListener('change', () => { if (S.res && S.res.ok) renderViz(S.res); }));
   if (REDUCED) $('#optSpin').checked = false;
   $('#fab').addEventListener('click', () => $('#vizpanel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }));

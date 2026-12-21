@@ -123,6 +123,22 @@ sec('Todas las combinaciones sin errores ni NaN (cálculo + dibujo)');
   const f = M.fnum; ok(f(2, 3) === '2,00' && f(0.67, 3) === '0,670' && f(577.6557, 4) === '577,7' && f(6.7e5, 3) === '6,70·10⁵' && f(1234567, 4) === '1,235·10⁶', 'formato numérico en español');
 }
 
+sec('Búsqueda del mejor agitador');
+{
+  const c = M.defaultConfig(), r = M.compute(c), o = M.optimize(c, { basis: 't95', target: r.mix.t95 });
+  ok(o.rows.length > 50 && o.rows.length + o.skipped.noData + o.skipped.clash === o.total, 'a igual t95: cuenta todas las combinaciones (' + o.rows.length + '/' + o.total + ')');
+  ok(o.rows.every(x => Math.abs(x.t95 / r.mix.t95 - 1) < 1e-6), 'a igual t95: todas llegan al objetivo');
+  const best = o.rows.filter(x => x.st !== 'oor').sort((a, b) => a.P - b.P)[0]; ok(best && best.DT > 0.49 && best.P < r.P.v, 'la de menor potencia usa el diámetro mayor');
+  const again = M.compute(Object.assign({}, c, { imp: best.imp })); near(again.P.v, best.P, 1e-9, 'aplicar una fila reproduce su potencia');
+  const p = M.optimize(c, { basis: 'power', target: r.P.v }); ok(p.rows.length > 0 && p.rows.every(x => Math.abs(x.P / r.P.v - 1) < 1e-6), 'a igual potencia');
+  const n = M.optimize(c, { basis: 'rpm', target: 90 }); ok(n.rows.length > 0 && n.rows.every(x => x.rpm === 90), 'a iguales rpm');
+  const v = mk(c => { c.fluid.rho = 1261; c.fluid.mu = 1.41; c.baffles.on = false; });
+  ok(M.optimize(v, { basis: 't95', target: 60 }).rows.length === 0, 'viscoso: sin t95, no inventa un ranking');
+  const vr = M.optimize(v, { basis: 'rpm', target: 1 }); ok(vr.rows.some(x => x.type === 'anchor') && vr.rows.every(x => x.t95 == null), 'viscoso a iguales rpm: incluye ancla, sin t95');
+  ok(M.optimize(c, { basis: 't95', target: NaN }).rows.length === 0, 'sin objetivo: tabla vacía');
+  ok(JSON.stringify(c) === JSON.stringify(M.defaultConfig()), 'la búsqueda no modifica la configuración');
+}
+
 sec('Textos obligatorios en la interfaz');
 for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
   ok(html.includes(s), 'index.html contiene «' + s + '»');
