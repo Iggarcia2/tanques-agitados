@@ -2263,9 +2263,14 @@ async function run(device, d, opts, ui) {
     stage('Midiendo la placa de video', 1);
     const Nb = d.side ? 96 : 56;
     let s = await make(Nb);
-    solver.run(4); await solver.done();
-    let t = performance.now(); solver.run(24); await solver.stats(24);
-    const speed = opts.speed || Math.max(1e5, s.n * 24 / ((performance.now() - t) / 1000));
+    solver.run(8); await solver.done();
+    let speed = opts.speed;
+    // tandas cada vez más largas: con pocas, una placa rápida parece lenta y se elige una malla de menos
+    for (let batch = 16; !speed; batch *= 2) {
+      const t = performance.now(); solver.run(batch); await solver.done();
+      const sec = (performance.now() - t) / 1000;
+      if (sec >= 0.5 || batch >= 1024) speed = Math.max(1e5, s.n * batch / Math.max(sec, 1e-3));
+    }
     solver.destroy();
     const pl = opts.N ? { N: opts.N, coarse: opts.coarse ?? Math.round(opts.N / 2), rc: d.side ? 220 : 24, rf: d.side ? 60 : 16, seconds: null, fits: true } : plan(d, speed, opts.budget, maxCells, opts.mixing);
     if (!pl.fits) throw new Error('El agitador es muy chico respecto del tanque para calcularlo en esta placa (haría falta una malla más grande de la que entra en su memoria).');
@@ -3009,7 +3014,7 @@ function renderSimForm(force) {
     '<label class="sim-check"><input type="checkbox" id="simMix"' + (simPrefs.mixing ? ' checked' : '') + '> Ensayo de mezcla con tinta</label></div>';
   if (no.length) h += '<div class="al warn">Todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>';
   else if (!gpu) h += '<div class="al warn">Este navegador no puede usar la placa de video para calcular (falta WebGPU). Use Chrome o Edge actualizados en una computadora.</div>';
-  else h += '<p><b>Se va a simular:</b> ' + esc(simName(side)) + '.' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
+  else h += '<p><b>Se va a simular:</b> ' + esc(simName(side)) + '.<br><b>Líquido:</b> densidad ' + F(fl.rho, 4) + ' kg/m³, viscosidad ' + F(fl.mu * 1000, 4) + ' mPa·s, nivel ' + F(Math.min(S.cfg.tank.H, S.cfg.tank.Ht), 4) + ' m. <small>Se cambian en la pestaña Diseño.</small>' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
     '<div class="sim-go"><button type="button" class="btn acc" id="simHere"' + (simJob ? ' disabled' : '') + '>' + (simJob ? 'Simulando…' : 'Simular acá') + '</button></div>' +
     '<p class="hint">Deje esta pestaña abierta y a la vista mientras calcula. El tiempo es aproximado: depende de la placa.</p>';
   if (simMsg) h += '<div class="al ' + simMsg[0] + '" role="status">' + esc(simMsg[1]) + '</div>';
@@ -3105,7 +3110,7 @@ function drawLive(f) {
 }
 async function startLocal() {
   if (simJob) return;
-  const side = sideNow(), cfg = clone(S.cfg), geom = M.tankGeom(cfg.tank);
+  const side = sideNow(), cfg = clone(S.cfg), geom = M.tankGeom(cfg.tank), tiempo = simPrefs.time;
   if (MixLbm.check(cfg, geom, side).length || !navigator.gpu) return;
   const job = simJob = { stop: false, t0: Date.now(), name: simName(side), total: null };
   simMsg = null; renderSimForm();
@@ -3126,13 +3131,14 @@ async function startLocal() {
     device.addEventListener('uncapturederror', e => { gpuError = e.error.message; job.stop = true; });
     device.lost.then(info => { if (info.reason !== 'destroyed') { gpuError = 'La placa de video dejó de responder.'; job.stop = true; } });
     const d = MixLbm.describe(cfg, geom, side);
-    const res = await MixLbm.run(device, d, Object.assign({ budget: SIM_TIMES[simPrefs.time][1], mixing: simPrefs.mixing }, window.SIM_OPTS), {   // SIM_OPTS: sólo para pruebas
+    const res = await MixLbm.run(device, d, Object.assign({ budget: SIM_TIMES[tiempo][1], mixing: simPrefs.mixing }, window.SIM_OPTS), {   // SIM_OPTS: sólo para pruebas
       stop: () => job.stop,
       stage: (name, p) => { stage = name; pct = Math.max(pct, p); const e = $('#simProg'); if (e) e.value = pct; },
       plan: (pl, speed, cells) => { job.total = pl.seconds; $('#simInfo').textContent = 'Malla fina de ' + (cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas. Su placa calcula ' + Math.round(speed / 1e6) + ' millones de celdas por segundo.'; },
       live: async f => drawLive(f)
     });
     if (gpuError) throw new Error(gpuError);
+    res.tiempo = SIM_TIMES[tiempo][0].split(' (')[0];
     const item = { id: 'L' + job.t0, local: true, estado: 'lista', nombre: job.name, fecha: new Date(job.t0).toISOString(), view: localView(d, cfg, side, res) };
     try { await simDb('readwrite', s => s.put(item)); } catch (e) { simMem.push(item); simMsg = ['warn', 'El resultado no se pudo guardar en este navegador: descargue el PDF antes de cerrar.']; }
     simNew = item.id;
@@ -3182,7 +3188,7 @@ function localView(d, cfg, side, r) {
   if (t95) rows.push(['Tiempo de mezcla al 95 %', t95, app && app.mix.valid ? num(app.mix.t95, ' s') : '—']);
   return { titulo: 'Resultados en régimen continuo', entradas: simInputs(cfg, side), cabecera: side ? ['Resultado', 'Simulación'] : ['Resultado', 'Simulación', 'Fórmulas de la app'],
     filas: side ? rows.map(q => q.slice(0, 2)) : rows, extras: [['Número de Reynolds', num(r.Re, '')]], avisos: r.avisos,
-    calculo: 'Calculado en el navegador (Lattice Boltzmann): ' + (r.cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas de ' + F(100 * r.dx, 2) + ' cm, ' + Math.round(r.revs) + ' vueltas, ' + F(r.minutos, 2) + ' min.',
+    calculo: 'Calculado en el navegador (Lattice Boltzmann), opción «' + r.tiempo + '»: ' + (r.cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas de ' + F(100 * r.dx, 2) + ' cm, ' + Math.round(r.revs) + ' vueltas, ' + F(r.minutos, 2) + ' min.',
     imagenes: r.images };
 }
 function githubView(d) {
