@@ -1,0 +1,86 @@
+name: Simulación CFD
+
+# Se dispara con el botón «Simulación realista» de la app, que abre un issue ya completado.
+# Sólo corre si lo abre el dueño del repositorio.
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      pedido:
+        description: 'JSON {"calidad": "rapida"|"normal", "cfg": {...}}'
+        required: true
+      nombre:
+        description: Nombre de la simulación
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  simular:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, '[simulacion]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      ID: ${{ github.event.issue.number && format('n{0}', github.event.issue.number) || format('r{0}', github.run_number) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Leer el pedido
+        id: leer
+        env:
+          PEDIDO_TEXTO: ${{ github.event.issue.body || inputs.pedido }}
+          PEDIDO_TITULO: ${{ github.event.issue.title || inputs.nombre }}
+        run: python3 cfd/pedido.py leer "$RUNNER_TEMP/pedido.json"
+      - name: Marcar como en curso
+        run: python3 cfd/pedido.py estado "$ID" corriendo "$RUNNER_TEMP/pedido.json"
+      - name: Preparar OpenFOAM
+        run: |
+          pip install --quiet "numpy>=2,<3" "matplotlib>=3.9,<4"
+          docker pull --quiet opencfd/openfoam-default:2312
+      - name: Simular
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "cfd")
+          import correr
+          t = os.environ["RUNNER_TEMP"]
+          p = json.load(open(t + "/pedido.json"))
+          correr.correr(p["cfg"], t + "/trabajo", t + "/salida", p["calidad"])
+          PY
+      - name: Publicar resultados
+        run: python3 cfd/pedido.py estado "$ID" lista "$RUNNER_TEMP/pedido.json" "$RUNNER_TEMP/salida"
+      - name: Publicar el error
+        if: failure() || cancelled()
+        run: |
+          motivo="La simulación falló. El detalle está en la pestaña Actions del repositorio."
+          if [ -f "$RUNNER_TEMP/pedido.json.error" ]; then motivo="$(cat "$RUNNER_TEMP/pedido.json.error")"; fi
+          python3 cfd/pedido.py estado "$ID" error "$RUNNER_TEMP/pedido.json" "" "$motivo"
+      - name: Guardar los registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registros-${{ env.ID }}
+          path: |
+            ${{ runner.temp }}/trabajo/*/log.*
+            ${{ runner.temp }}/salida
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Cerrar el pedido
+        if: always() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ github.event.issue.number }}
+          ESTADO: ${{ job.status }}
+        run: |
+          if [ "$ESTADO" = success ]; then
+            gh issue close "$NUMERO" --comment "Simulación lista. Se ve en la pestaña «Simulación» de la app (puede tardar unos minutos en aparecer)."
+          else
+            gh issue close "$NUMERO" --reason "not planned" --comment "La simulación no terminó. El motivo se ve en la pestaña «Simulación» de la app."
+          fi

@@ -8,6 +8,22 @@ Aplicación web en español, en **un solo archivo HTML** (sin dependencias, sin 
 
 > **Herramienta de predimensionamiento.** Los resultados son estimaciones con correlaciones de bibliografía y **no reemplazan la verificación del fabricante ni de un especialista**. Cada resultado muestra su fuente y su rango de validez.
 
+## Simulación realista (CFD)
+
+El botón «Simulación realista» abre un issue ya completado; al confirmarlo, GitHub Actions
+(`.github/workflows/simulacion.yml`) corre OpenFOAM y publica el resultado en la rama `resultados`,
+de donde lo lee la pestaña «Simulación». Sólo lo puede lanzar el dueño del repositorio.
+**Las medidas y los resultados quedan públicos.**
+
+- Alcance: cilindro de fondo plano; Rushton, palas inclinadas o paleta; con o sin bafles; un solo líquido.
+- Método: flujo estacionario con referencia rotante (MRF), turbulencia k-ε realizable, superficie plana
+  sin fricción; la mezcla transporta un trazador sobre ese flujo congelado.
+- Contraste (calidad rápida, tanque de ejemplo de 2 m): palas inclinadas Np 1,21 frente a 1,27 de
+  bibliografía (−5 %); Rushton Np 4,3 frente a 5,5 (−21 %). El tiempo de mezcla dio 46 s frente a 28,5 s
+  de la correlación. Es un modelo para comparar alternativas, no reemplaza un ensayo.
+- Correr a mano (requiere Docker, numpy y matplotlib):
+  `python3 cfd/correr.py configuracion.json /tmp/trabajo /tmp/salida rapida`
+
 ## Uso rápido
 
 - **Local:** descargá `index.html` y abrilo con el navegador. No necesita servidor.

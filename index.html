@@ -55,7 +55,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .panel,.alerts{scroll-margin-top:calc(var(--sum-h) + 54px)}
 body:not([data-tab=diseno]):not([data-tab=mezcla]) .fab{display:none}
 @media(max-width:1099px){body:not([data-tab=diseno]):not([data-tab=mezcla]) #inputs details.sec{display:none}}
-@media(max-width:480px){.tabs button{padding:8px 3px;font-size:.82rem}}
+@media(max-width:480px){.tabs button{padding:8px 1px;font-size:.76rem;letter-spacing:-.01em}}
 details.adv>summary{cursor:pointer;color:var(--pri2);font-size:.86rem;font-weight:600;min-height:32px;display:flex;align-items:center;gap:6px}
 .advbody{display:grid;gap:9px;padding-top:6px}
 .sumbar button.it{cursor:pointer;color:inherit}
@@ -137,6 +137,21 @@ input[type=checkbox]{accent-color:var(--pri)}
 .fixbox details{margin-top:8px}
 .fixbox summary{cursor:pointer}
 .fixline{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;font-size:.86rem;color:#fde7b0}
+
+.sim-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.sim-go{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.sim-go select{min-height:40px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:4px 8px}
+a.btn{text-decoration:none;color:inherit}
+a.btn.acc{color:#fff}
+.sim-card{border:1px solid var(--line);border-radius:10px;padding:6px 12px;margin-top:8px;background:var(--field)}
+.sim-card>summary{cursor:pointer;min-height:36px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sim-card small{color:var(--mut)}
+.sim-st{font-size:.72rem;font-weight:700;border-radius:20px;padding:1px 8px}
+.sim-st.ok{background:var(--okbg);color:#bbf7d0}.sim-st.warn{background:var(--warnbg);color:#fde7b0}.sim-st.error{background:var(--errbg);color:#fecaca}
+.sim-imgs{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:10px}
+.sim-imgs figure{margin:0;min-width:0}
+.sim-imgs figcaption{font-size:.8rem;color:var(--mut);margin-bottom:3px}
+.sim-imgs img{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;display:block}
 
 /* clases del SVG */
 .tank-fill{fill:#0f1922}
@@ -253,7 +268,7 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
 <main class="layout">
   <section id="inputs" class="col-in" aria-label="Datos de entrada"></section>
   <section class="col-out">
-    <nav class="tabs" id="tabs" aria-label="Secciones"><button type="button" data-tab="diseno">Diseño</button><button type="button" data-tab="mezcla">Mezcla</button><button type="button" data-tab="optimizar">Optimizar</button><button type="button" data-tab="comparar">Comparar</button><button type="button" data-tab="fuentes">Fuentes</button></nav>
+    <nav class="tabs" id="tabs" aria-label="Secciones"><button type="button" data-tab="diseno">Diseño</button><button type="button" data-tab="mezcla">Mezcla</button><button type="button" data-tab="optimizar">Optimizar</button><button type="button" data-tab="sim">Simulación</button><button type="button" data-tab="comparar">Comparar</button><button type="button" data-tab="fuentes">Fuentes</button></nav>
     <div id="alerts" class="alerts" role="status" aria-live="polite" data-tabs="diseno mezcla"></div>
     <div class="panel" id="vizpanel" data-tabs="diseno mezcla">
       <h2>Dibujo a escala <span class="tag">Esquemático, no es CFD</span></h2>
@@ -268,6 +283,7 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
         <label><input type="checkbox" id="optFlow" checked> Patrón de flujo (esquemático)</label>
         <label><input type="checkbox" id="optDims" checked> Cotas</label>
         <label><input type="checkbox" id="optSpin" checked> Animar agitador y flujo</label>
+        <button type="button" class="btn sm" id="btnSim">Simulación realista (CFD)</button>
         <span class="legend-note" id="flowNote"></span>
       </div>
     </div>
@@ -278,6 +294,7 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
     <div class="panel" id="optpanel" data-tabs="optimizar"><h2>Buscar el mejor agitador</h2><div id="optimizer"></div></div>
     <div class="panel" id="respanel" data-tabs="diseno"><h2>Resultados</h2><div id="results"></div></div>
     <div class="panel" data-tabs="diseno"><h2>Potencia en función de las RPM</h2><div id="chartP"></div></div>
+    <div class="panel" id="simpanel" data-tabs="sim"><h2>Simulación realista <span class="tag">CFD con OpenFOAM</span></h2><div id="simform"></div><div class="sim-head"><h3>Simulaciones</h3><button type="button" class="btn sm" id="simReload">Actualizar</button></div><div id="simlist" aria-live="polite"></div></div>
     <div class="panel" data-tabs="comparar"><h2>Guardar y comparar configuraciones</h2><div id="compare"></div></div>
     <div class="panel" id="srcpanel" data-tabs="fuentes"><h2>Fuentes y rangos de validez</h2><div id="sources"></div></div>
     <div class="panel" data-tabs="fuentes"><h2>Verificación del ejemplo de apertura</h2><div id="selfcheck"></div></div>
@@ -1040,7 +1057,46 @@ function autoFix(cfg) {
   return { cfg: changes.length ? c : JSON.parse(JSON.stringify(cfg)), changes, pending: issues(changes.length ? r : r0), before: sum(r0), after: sum(r) };
 }
 
-Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix });
+/* ---------- simulación CFD (corre en GitHub): mismas reglas que cfd/caso.py ---------- */
+function cfdSupport(cfg) {
+  const tk = cfg.tank, im = cfg.imp, b = cfg.baffles, fl = cfg.fluid, no = [];
+  if (tk.shape !== 'cyl' || tk.bottom !== 'flat') no.push('Sólo tanques cilíndricos de fondo plano.');
+  if (!['rushton', 'pbt', 'paddle'].includes(im.type)) no.push('Sólo agitadores Rushton, de palas inclinadas y de paleta.');
+  if (no.length) return no;
+  const T = tk.T, H = Math.min(tk.H, tk.Ht), D = im.D, rango = (v, a, z, t) => { if (!(v >= a && v <= z)) no.push(t); };
+  rango(T, 0.2, 15, 'Diámetro del tanque entre 0,2 y 15 m.');
+  rango(H / T, 0.3, 3, 'Nivel de líquido entre 0,3 y 3 veces el diámetro.');
+  rango(D / T, 0.15, 0.8, 'Diámetro del agitador entre 0,15 y 0,8 veces el del tanque.');
+  rango(im.rpm, 1, 1500, 'Velocidad entre 1 y 1500 rpm.');
+  rango(im.nb, 2, 8, 'Entre 2 y 8 palas.');
+  rango(im.W / D, 0.03, 0.5, 'Ancho de pala entre 0,03 y 0,5 veces D.');
+  rango(im.dh / D, 0, 0.8, 'Cubo de hasta 0,8 veces D.');
+  rango(im.t / D, 0, 0.1, 'Espesor de pala de hasta 0,1 veces D.');
+  rango(im.nImp, 1, 3, 'Hasta 3 impulsores.');
+  const theta = im.type === 'pbt' ? im.theta : 90; rango(theta, 20, 90, 'Ángulo de pala entre 20 y 90°.');
+  const hz = im.W * Math.sin(theta * PI / 180), zHi = im.C + (im.nImp - 1) * (im.nImp > 1 ? im.spacing : 0);
+  if (im.C - hz / 2 < 0.02 * T || zHi + hz / 2 > H - 0.02 * T) no.push('El agitador tiene que estar dentro del líquido, sin tocar el fondo ni la superficie.');
+  if (im.nImp > 1 && im.spacing < hz * 1.2) no.push('Los impulsores están demasiado juntos.');
+  if (b.on && b.n >= 1) {
+    rango(b.n, 1, 8, 'Hasta 8 bafles.'); rango(b.w / T, 0.02, 0.2, 'Ancho de bafle entre 0,02 y 0,2 veces el diámetro del tanque.'); rango(b.gap / T, 0, 0.1, 'Separación del bafle de hasta 0,1 veces el diámetro.');
+    if (Math.min(b.bd + b.len, H) > b.bd && D / 2 > T / 2 - b.gap - b.w - 0.01 * T) no.push('El agitador choca (o casi) con los bafles.');
+  }
+  rango(fl.rho, 300, 3000, 'Densidad entre 300 y 3000 kg/m³.');
+  rango(fl.mu, 1e-4, 100, 'Viscosidad entre 0,0001 y 100 Pa·s.');
+  return no;
+}
+const CFD_REPO = 'Iggarcia2/tanques-agitados';
+const CFD_CAMPOS = { tank: ['shape', 'T', 'bottom', 'Ht', 'H'], baffles: ['on', 'n', 'w', 'len', 'gap', 'bd'], imp: ['type', 'D', 'nImp', 'spacing', 'rpm', 'dir', 'C', 'W', 'nb', 'theta', 'dh', 't'], fluid: ['rho', 'mu'] };
+function cfdRequest(cfg, calidad, nombre) {
+  const c = {};
+  for (const g in CFD_CAMPOS) { c[g] = {}; CFD_CAMPOS[g].forEach(k => { c[g][k] = cfg[g][k]; }); }
+  c.fluid.solids = { on: !!cfg.fluid.solids.on }; c.fluid.gas = { on: !!cfg.fluid.gas.on };
+  const body = 'Para lanzar la simulación presione el botón verde de abajo (Create / Submit new issue). No hace falta cambiar nada.\n' +
+    'Los resultados y estas medidas quedan públicos.\n\n```json\n' + JSON.stringify({ calidad, cfg: c }) + '\n```\n';
+  return 'https://github.com/' + CFD_REPO + '/issues/new?title=' + encodeURIComponent('[simulacion] ' + nombre) + '&body=' + encodeURIComponent(body);
+}
+
+Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix, cfdSupport, cfdRequest, CFD_REPO });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ====================================================================
@@ -1821,7 +1877,58 @@ function showTab(name) {
   $$('[data-tabs]').forEach(e => { e.hidden = !e.dataset.tabs.split(' ').includes(name); });
   $$('#tabs button').forEach(b => b.setAttribute('aria-current', String(b.dataset.tab === name)));
   if (name !== 'diseno' && name !== 'mezcla' && S.mix.pick) { S.mix.pick = false; pickUI(); }
+  if (name === 'sim') loadSims();
   const top = $('.layout').offsetTop - $('#sumbar').offsetHeight; if (window.scrollY > top) window.scrollTo(0, top);
+}
+
+/* ====================== simulación CFD ====================== */
+const RAW = 'https://raw.githubusercontent.com/' + M.CFD_REPO + '/resultados/';
+let simQuality = 'rapida', simTimer = null;
+function simName() { const c = S.cfg; return IMP[c.imp.type].name.split(' (')[0] + ' D ' + Dw.tr(c.imp.D, 3) + ' m en T ' + Dw.tr(c.tank.T, 3) + ' m, ' + Dw.tr(c.imp.rpm, 3) + ' rpm'; }
+function renderSimForm() {
+  const no = M.cfdSupport(S.cfg), fl = S.cfg.fluid, host = $('#simform');
+  const intro = '<p class="note-box">Resuelve las ecuaciones del movimiento del fluido para este tanque y entrega velocidades, zonas lentas, potencia y tiempo de mezcla. Corre en GitHub: puede cerrar la página y ver el resultado después. Sigue siendo un modelo: la superficie es plana (sin vórtice) y el líquido es uno solo.</p>';
+  if (no.length) { host.innerHTML = intro + '<div class="al warn">Esta configuración todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>'; return; }
+  host.innerHTML = intro + '<p><b>Se va a simular:</b> ' + esc(simName()) + '.' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
+    '<div class="sim-go"><label>Calidad <select id="simQ"><option value="rapida">Rápida (malla gruesa)</option><option value="normal">Normal (tarda más)</option></select></label>' +
+    '<a class="btn acc" id="simGo" target="_blank" rel="noopener" href="' + esc(M.cfdRequest(S.cfg, simQuality, simName())) + '">Lanzar simulación ↗</a></div>' +
+    '<p class="hint">Se abre GitHub con el pedido completo: presione el botón verde para confirmarlo. Sólo funciona con la cuenta dueña del repositorio. <b>Los resultados y las medidas quedan públicos.</b></p>';
+  const q = $('#simQ'); q.value = simQuality;
+  q.addEventListener('change', () => { simQuality = q.value; renderSimForm(); });
+}
+const SIM_EST = { corriendo: ['En curso', 'warn'], lista: ['Lista', 'ok'], error: ['No terminó', 'error'] };
+const SIM_IMG = { 'velocidad_vertical.png': 'Velocidad, corte vertical', 'velocidad_superior.png': 'Velocidad, vista superior', 'zonas_lentas.png': 'Zonas lentas', 'mezcla_cortes.png': 'Cómo se mezcla la tinta', 'mezcla_curvas.png': 'Tiempo de mezcla' };
+function simCard(d, open) {
+  const est = SIM_EST[d.estado] || SIM_EST.error, r = d.resultado, id = /^[a-z0-9-]{1,30}$/.test(d.id) ? d.id : '';
+  let body = '';
+  if (d.estado === 'corriendo') body = '<p class="hint">Todavía se está calculando. Puede tardar entre varios minutos y una hora.</p>';
+  else if (d.estado !== 'lista' || !r) body = '<div class="al error">' + esc(d.mensaje || 'La simulación no terminó.') + '</div>';
+  else {
+    let app = null; try { const res = M.compute(mergeCfg(M.defaultConfig(), d.cfg)); if (res.ok) app = res; } catch (e) { app = null; }
+    const val = (v, u) => v == null ? '—' : F(v, 3) + u;
+    const rows = [['Número de potencia Np', val(r.Np, ''), app && val(app.Np.v, '')], ['Potencia en el eje', val(r.potencia_W, ' W'), app && val(app.P.v, ' W')],
+      ['Tiempo de mezcla al 95 %', r.t95_s == null ? 'no llegó' : val(r.t95_s, ' s'), app && (app.mix.valid ? val(app.mix.t95, ' s') : 'sin fórmula')],
+      ['Volumen en zonas lentas (< 5 % de la punta)', val(r.zona_lenta * 100, ' %'), '—']];
+    body = '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Resultado</th><th>Simulación</th><th>Fórmulas de la app</th></tr></thead><tbody>' + rows.map(q => '<tr><td>' + q[0] + '</td><td><b>' + q[1] + '</b></td><td>' + (q[2] || '—') + '</td></tr>').join('') + '</tbody></table></div>' +
+      (r.convergido ? '' : '<div class="al warn">El cálculo no terminó de estabilizarse: tome estos números con reserva.</div>') +
+      (r.avisos || []).map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
+      '<div class="sim-imgs">' + (d.imagenes || []).filter(f => SIM_IMG[f]).sort((a, b) => Object.keys(SIM_IMG).indexOf(a) - Object.keys(SIM_IMG).indexOf(b))
+        .map(f => '<figure><figcaption>' + SIM_IMG[f] + '</figcaption><a href="' + RAW + 'sim/' + id + '/' + f + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + SIM_IMG[f] + '" src="' + RAW + 'sim/' + id + '/' + f + '"></a></figure>').join('') + '</div>' +
+      '<p class="hint">Malla de ' + Math.round(r.celdas / 1000) + ' mil celdas, calidad ' + (r.calidad === 'normal' ? 'normal' : 'rápida') + ', ' + F(r.minutos, 2) + ' min de cálculo.</p>';
+  }
+  return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + '</small></summary>' + body + '</details>';
+}
+async function loadSims() {
+  const host = $('#simlist'); clearTimeout(simTimer);
+  if (!host.innerHTML) host.innerHTML = '<p class="hint">Buscando…</p>';
+  let data = [];
+  try {
+    const r = await fetch(RAW + 'index.json?t=' + Date.now(), { cache: 'no-store' });
+    if (r.status !== 404) { if (!r.ok) throw new Error(r.status); data = await r.json(); }
+  } catch (e) { host.innerHTML = '<p class="hint">No se pudo consultar la lista (¿sin conexión?). Pruebe «Actualizar».</p>'; return; }
+  const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
+  host.innerHTML = data.length ? data.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') : '<p class="hint">Todavía no hay simulaciones. La lista tarda unos minutos en reflejar un pedido nuevo.</p>';
+  if (document.body.dataset.tab === 'sim' && data.some(d => d.estado === 'corriendo')) simTimer = setTimeout(loadSims, 60000);
 }
 
 /* ====================== render principal ====================== */
@@ -1860,6 +1967,7 @@ function renderSum(res) {
 /* ====================== dibujo ====================== */
 const impBad = res => res.alerts.some(a => a.sev === 'error' && /mpulsor/.test(a.text));
 function renderViz(res) {
+  renderSimForm();
   const cfg = S.cfg, flow = $('#optFlow').checked, dims = $('#optDims').checked;
   const L = Dw.side(cfg, res, { flow, dims, phase: S.phase, bad: impBad(res) }); S.L = L;
   const box = $('#sideBox'), ratio = L.vbw / L.vbh;
@@ -2383,6 +2491,8 @@ function init() {
     else if (e.target.closest('[data-fixundo]')) undo();
     else if (e.target.closest('[data-fixsee]')) $('#alerts').scrollIntoView({ block: 'center', behavior: REDUCED ? 'auto' : 'smooth' });
   });
+  $('#btnSim').addEventListener('click', () => { showTab('sim'); $('#simpanel').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }); });
+  $('#simReload').addEventListener('click', loadSims);
   $('#sumbar').addEventListener('click', e => { if (e.target.closest('[data-al]')) { showTab('diseno'); $('#alerts').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }); } });
   showTab('diseno');
   place(); if (mq.addEventListener) mq.addEventListener('change', place);

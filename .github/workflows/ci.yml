@@ -12,6 +12,8 @@ jobs:
           node-version: 20
       - name: Pruebas del motor, la simulación y los textos obligatorios
         run: npm test
+      - name: Pruebas de la simulación CFD (sin OpenFOAM)
+        run: python3 -m unittest discover -s cfd
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
