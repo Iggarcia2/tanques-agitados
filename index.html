@@ -2262,7 +2262,8 @@ function plan(d, speed, budgetS, maxCells, mixing) {
   // la malla gruesa sólo sirve si el agitador sigue bien resuelto en ella
   const coarseOf = N => { const c = Math.max(Math.round(N / 2), minN(d)); return c < 0.8 * N ? c : 0; };
   const cost = N => { const c = coarseOf(N), fine = cellsFor(d, N) * spr(d, N); return (c ? cellsFor(d, c) * spr(d, c) * rc + fine * rf : fine * (rc + rf)) / speed; };
-  const dye = (N, revs) => cellsFor(d, N) * spr(d, N) * revs * 1.3 / speed;
+  // la tinta corre en la malla gruesa: con la mitad de resolución son unas 16 veces menos cuentas
+  const dye = (N, revs) => { const n = coarseOf(N) || N; return cellsFor(d, n) * spr(d, n) * revs * 1.3 / speed; };
   let N = lo;
   for (let n = lo; n <= hi; n += 8) if (cellsFor(d, n) <= maxCells && cost(n) + dye(n, rm) <= budgetS) N = n;
   return { N, seconds: cost(N), mix: dye(N, rmMax), coarse: coarseOf(N), rc, rf, fits: cellsFor(d, N) <= maxCells };
@@ -2402,7 +2403,22 @@ async function run(device, d, opts, ui) {
     for (let i = 0; i < U.length; i++) U[i] = meanBuf[i] / count * s.uScale;    // m/s; la 4ª componente es el módulo medio
     // 5) ensayo de mezcla opcional
     let mix = null;
-    if (opts.mixing) { stage('Ensayo de mezcla con tinta', 89); mix = await mixTest(d, solver, s, ctx, opts); }
+    if (opts.mixing) {
+      let sm = s;
+      if (pl.coarse && pl.coarse < pl.N) {       // parte de la velocidad media ya calculada, pasada a la malla gruesa
+        stage('Preparando el ensayo de tinta', 89);
+        solver.destroy(); solver = null;
+        sm = await make(pl.coarse);
+        solver.initVelocity(refine(s, U, sm).map(v => v / s.uScale));
+        // unas vueltas para que el flujo se acomode a la malla nueva antes de soltar la tinta
+        for (let left = Math.round((opts.settle ?? 5) * sm.stepsPerRev), n = Math.max(1, Math.round(sm.stepsPerRev / 12)); left > 0; left -= n) {
+          if (ctx.stop()) throw new Stopped();
+          solver.run(Math.min(n, left)); await solver.done();
+        }
+      }
+      stage('Ensayo de mezcla con tinta', 89);
+      mix = await mixTest(d, solver, sm, ctx, opts);
+    }
     const power = P / done * s.powerScale;
     stage('Armando el informe', 97);
     const out = results(d, s, U, power, mix, { speed, coarse, fine, avgRevs: nAvg, minutos: (performance.now() - t0) / 60000 });
@@ -2439,7 +2455,7 @@ async function mixTest(d, solver, s, ctx, opts) {
     if (done - lastOut > Math.max(8 * rev, 0.3 * done) && done > 10 * rev) break;
   }
   const reached = curve.length && curve[curve.length - 1].slice(1).every(x => Math.abs(x - 1) <= 0.05);
-  return { t95: cut ? undefined : reached ? lastOut * s.dt : null, tiempo: done * s.dt, curve, snaps, cut };
+  return { t95: cut ? undefined : reached ? lastOut * s.dt : null, tiempo: done * s.dt, curve, snaps, cut, dx: s.dx };
 }
 
 /* ---- cortes ---- */
@@ -2694,6 +2710,7 @@ function results(d, s, U, power, mix, info) {
   const avisos = [];
   if (!info.coarse.stable && !info.fine.stable) avisos.push('El flujo todavía seguía cambiando al terminar: tome los valores con reserva o elija más tiempo.');
   const cellsD = D / s.dx;
+  if (mix && mix.dx > 1.2 * s.dx) avisos.push('La tinta se calculó en una malla más gruesa (celdas de ' + sig(mix.dx * 100, 2) + ' cm) para que tarde menos: tome el tiempo de mezcla como aproximado.');
   if (mix && mix.cut) avisos.push('El ensayo de tinta se terminó antes, a los ' + sig(mix.tiempo, 3) + ' s: no se sabe cuánto tarda en mezclar.');
   avisos.push(d.side ? 'La potencia es orientativa: todavía no se comparó con un equipo real.'
     : 'La potencia calculada en el navegador puede alejarse bastante de la real (en las pruebas, +55 % con palas inclinadas y −20 % con Rushton): para elegir el motor use la de las fórmulas.');
@@ -3199,7 +3216,7 @@ function renderSimForm(force) {
     '<div class="sim-go"><label>Agitadores <select id="simMode">' + opt('center', 'El de la pestaña Diseño (vertical, al centro)', simPrefs.mode) + opt('side', 'Hélices laterales, entran por la pared', simPrefs.mode) + '</select></label></div>';
   if (side) h += sideForm(side) + (no.length ? '' : '<img class="sim-plano" alt="Ubicación de los agitadores y sentido del empuje" src="' + MixLbm.layoutImage(MixLbm.describe(S.cfg, geom, side)) + '">');
   h += '<div class="sim-go"><label>Tiempo de cálculo <select id="simTime">' + Object.keys(SIM_TIMES).map(k => opt(k, SIM_TIMES[k][0], simPrefs.time)).join('') + '</select></label>' +
-    '<label class="sim-check"><input type="checkbox" id="simMix"' + (simPrefs.mixing ? ' checked' : '') + '> Ensayo de mezcla con tinta (agrega mucho tiempo)</label></div>';
+    '<label class="sim-check"><input type="checkbox" id="simMix"' + (simPrefs.mixing ? ' checked' : '') + '> Ensayo de mezcla con tinta (suma algo de tiempo)</label></div>';
   if (no.length) h += '<div class="al warn">Todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>';
   else if (!gpu) h += '<div class="al warn">Este navegador no puede usar la placa de video para calcular (falta WebGPU). Use Chrome o Edge actualizados en una computadora.</div>';
   else h += '<p><b>Se va a simular:</b> ' + esc(simName(side)) + '.<br><b>Líquido:</b> densidad ' + F(fl.rho, 4) + ' kg/m³, viscosidad ' + F(fl.mu * 1000, 4) + ' mPa·s, nivel ' + F(Math.min(S.cfg.tank.H, S.cfg.tank.Ht), 4) + ' m. <small>Se cambian en la pestaña Diseño.</small>' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
