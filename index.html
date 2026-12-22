@@ -1060,11 +1060,17 @@ function autoFix(cfg) {
 /* ---------- simulación CFD (corre en GitHub): mismas reglas que cfd/caso.py ---------- */
 function cfdSupport(cfg) {
   const tk = cfg.tank, im = cfg.imp, b = cfg.baffles, fl = cfg.fluid, no = [];
-  if (tk.shape !== 'cyl' || tk.bottom !== 'flat') no.push('Sólo tanques cilíndricos de fondo plano.');
   if (!['rushton', 'pbt', 'paddle'].includes(im.type)) no.push('Sólo agitadores Rushton, de palas inclinadas y de paleta.');
   if (no.length) return no;
-  const T = tk.T, H = Math.min(tk.H, tk.Ht), D = im.D, rango = (v, a, z, t) => { if (!(v >= a && v <= z)) no.push(t); };
-  rango(T, 0.2, 15, 'Diámetro del tanque entre 0,2 y 15 m.');
+  const rect = tk.shape === 'rect', g = tankGeom(tk), T = g.Teq, H = Math.min(tk.H, tk.Ht), D = im.D, rango = (v, a, z, t) => { if (!(v >= a && v <= z)) no.push(t); };
+  if (rect) {
+    rango(tk.L, 0.2, 15, 'Largo del tanque entre 0,2 y 15 m.'); rango(tk.W, 0.2, 15, 'Ancho del tanque entre 0,2 y 15 m.');
+    rango(tk.L / tk.W, 1 / 3, 3, 'El largo y el ancho no pueden diferir en más de 3 veces.');
+  } else {
+    rango(T, 0.2, 15, 'Diámetro del tanque entre 0,2 y 15 m.');
+    if (tk.bottom === 'cone') rango(tk.coneAngle, 10, 60, 'Ángulo del fondo cónico entre 10 y 60°.');
+  }
+  if (D / 2 > g.Rb - 0.02 * T) no.push('El agitador no entra en el tanque.');
   rango(H / T, 0.3, 3, 'Nivel de líquido entre 0,3 y 3 veces el diámetro.');
   rango(D / T, 0.15, 0.8, 'Diámetro del agitador entre 0,15 y 0,8 veces el del tanque.');
   rango(im.rpm, 1, 1500, 'Velocidad entre 1 y 1500 rpm.');
@@ -1075,18 +1081,18 @@ function cfdSupport(cfg) {
   rango(im.nImp, 1, 3, 'Hasta 3 impulsores.');
   const theta = im.type === 'pbt' ? im.theta : 90; rango(theta, 20, 90, 'Ángulo de pala entre 20 y 90°.');
   const hz = im.W * Math.sin(theta * PI / 180), zHi = im.C + (im.nImp - 1) * (im.nImp > 1 ? im.spacing : 0);
-  if (im.C - hz / 2 < 0.02 * T || zHi + hz / 2 > H - 0.02 * T) no.push('El agitador tiene que estar dentro del líquido, sin tocar el fondo ni la superficie.');
+  if (im.C - hz / 2 < (rect ? 0 : g.bottomZ(D / 2)) + 0.02 * T || zHi + hz / 2 > H - 0.02 * T) no.push('El agitador tiene que estar dentro del líquido, sin tocar el fondo ni la superficie.');
   if (im.nImp > 1 && im.spacing < hz * 1.2) no.push('Los impulsores están demasiado juntos.');
   if (b.on && b.n >= 1) {
     rango(b.n, 1, 8, 'Hasta 8 bafles.'); rango(b.w / T, 0.02, 0.2, 'Ancho de bafle entre 0,02 y 0,2 veces el diámetro del tanque.'); rango(b.gap / T, 0, 0.1, 'Separación del bafle de hasta 0,1 veces el diámetro.');
-    if (Math.min(b.bd + b.len, H) > b.bd && D / 2 > T / 2 - b.gap - b.w - 0.01 * T) no.push('El agitador choca (o casi) con los bafles.');
+    if (Math.min(b.bd + b.len, H) > b.bd && D / 2 > g.Rb - b.gap - b.w - 0.01 * T) no.push('El agitador choca (o casi) con los bafles.');
   }
   rango(fl.rho, 300, 3000, 'Densidad entre 300 y 3000 kg/m³.');
   rango(fl.mu, 1e-4, 100, 'Viscosidad entre 0,0001 y 100 Pa·s.');
   return no;
 }
 const CFD_REPO = 'Iggarcia2/tanques-agitados';
-const CFD_CAMPOS = { tank: ['shape', 'T', 'bottom', 'Ht', 'H'], baffles: ['on', 'n', 'w', 'len', 'gap', 'bd'], imp: ['type', 'D', 'nImp', 'spacing', 'rpm', 'dir', 'C', 'W', 'nb', 'theta', 'dh', 't'], fluid: ['rho', 'mu'] };
+const CFD_CAMPOS = { tank: ['shape', 'T', 'L', 'W', 'bottom', 'coneAngle', 'Ht', 'H'], baffles: ['on', 'n', 'w', 'len', 'gap', 'bd'], imp: ['type', 'D', 'nImp', 'spacing', 'rpm', 'dir', 'C', 'W', 'nb', 'theta', 'dh', 't'], fluid: ['rho', 'mu'] };
 function cfdRequest(cfg, calidad, nombre) {
   const c = {};
   for (const g in CFD_CAMPOS) { c[g] = {}; CFD_CAMPOS[g].forEach(k => { c[g][k] = cfg[g][k]; }); }
@@ -1884,7 +1890,11 @@ function showTab(name) {
 /* ====================== simulación CFD ====================== */
 const RAW = 'https://raw.githubusercontent.com/' + M.CFD_REPO + '/resultados/';
 let simQuality = 'rapida', simTimer = null;
-function simName() { const c = S.cfg; return IMP[c.imp.type].name.split(' (')[0] + ' D ' + Dw.tr(c.imp.D, 3) + ' m en T ' + Dw.tr(c.tank.T, 3) + ' m, ' + Dw.tr(c.imp.rpm, 3) + ' rpm'; }
+function simName() {
+  const c = S.cfg, t = c.tank, fondo = { cone: ' fondo cónico', hemi: ' fondo semiesférico', tori: ' fondo toriesférico' }[t.bottom] || '';
+  const tanque = t.shape === 'rect' ? 'rectangular ' + Dw.tr(t.L, 3) + ' × ' + Dw.tr(t.W, 3) + ' m' : 'T ' + Dw.tr(t.T, 3) + ' m' + fondo;
+  return IMP[c.imp.type].name.split(' (')[0] + ' D ' + Dw.tr(c.imp.D, 3) + ' m en ' + tanque + ', ' + Dw.tr(c.imp.rpm, 3) + ' rpm';
+}
 function renderSimForm() {
   const no = M.cfdSupport(S.cfg), fl = S.cfg.fluid, host = $('#simform');
   const intro = '<p class="note-box">Resuelve las ecuaciones del movimiento del fluido para este tanque y entrega velocidades, zonas lentas, potencia y tiempo de mezcla. Corre en GitHub: puede cerrar la página y ver el resultado después. Sigue siendo un modelo: la superficie es plana (sin vórtice) y el líquido es uno solo.</p>';

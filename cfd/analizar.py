@@ -105,6 +105,8 @@ def flujo(caso, c, salida):
     niveles = np.linspace(0, vmax, 25)
     T, H = c["T"], c["H"]
     ancho = 6.4
+    if c["forma"] == "rect":
+        T = max(c["L"], c["A"])
     alto = min(max(ancho * H / T, 3.6), 9)
     base = caso / "postProcessing/cortes" / ultimo
 
@@ -137,7 +139,7 @@ def flujo(caso, c, salida):
     fig.savefig(salida / "velocidad_superior.png", bbox_inches="tight")
     plt.close(fig)
 
-    return {"Np": round(float(Np), 3), "potencia_W": float(f"{potencia:.4g}"), "par_Nm": float(f"{par:.4g}"),
+    return {"volumen_m3": float(f"{V.sum():.4g}"), "Np": round(float(Np), 3), "potencia_W": float(f"{potencia:.4g}"), "par_Nm": float(f"{par:.4g}"),
             "variacion_par": round(variacion, 4), "convergido": variacion < 0.05,
             "zona_lenta": round(muerto, 3), "umbral_lento_ms": round(umbral, 3), "velocidad_media_ms": round(media, 3),
             "celdas": int(len(V)), "iteraciones": c["iteraciones"], "calidad": c["calidad"], "Re": float(f"{c['Re']:.3g}"),

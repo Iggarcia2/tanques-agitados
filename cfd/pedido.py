@@ -22,7 +22,7 @@ import caso
 
 RAMA = "resultados"
 CAMPOS = {
-    "tank": ("shape", "T", "bottom", "Ht", "H"),
+    "tank": ("shape", "T", "L", "W", "bottom", "coneAngle", "Ht", "H"),
     "baffles": ("on", "n", "w", "len", "gap", "bd"),
     "imp": ("type", "D", "nImp", "spacing", "rpm", "dir", "C", "W", "nb", "theta", "dh", "t"),
     "fluid": ("rho", "mu"),
@@ -48,7 +48,7 @@ def filtrar(cfg):
 
 def limpiar_nombre(s):
     s = re.sub(r"^\s*\[simulacion\]\s*", "", str(s or ""), flags=re.I)
-    return re.sub(r"[^\w .,·()/+-]", "", s).strip()[:60] or "Simulación"
+    return re.sub(r"[^\w .,·×()/+-]", "", s).strip()[:60] or "Simulación"
 
 
 def leer_pedido(texto, titulo):

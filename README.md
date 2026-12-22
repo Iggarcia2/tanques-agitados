@@ -15,7 +15,8 @@ El botón «Simulación realista» abre un issue ya completado; al confirmarlo, 
 de donde lo lee la pestaña «Simulación». Sólo lo puede lanzar el dueño del repositorio.
 **Las medidas y los resultados quedan públicos.**
 
-- Alcance: cilindro de fondo plano; Rushton, palas inclinadas o paleta; con o sin bafles; un solo líquido.
+- Alcance: cilindro (fondo plano, cónico, semiesférico o toriesférico) o tanque rectangular; Rushton,
+  palas inclinadas o paleta; con o sin bafles; un solo líquido.
 - Método: flujo estacionario con referencia rotante (MRF), turbulencia k-ε realizable, superficie plana
   sin fricción; la mezcla transporta un trazador sobre ese flujo congelado.
 - Contraste (calidad rápida, tanque de ejemplo de 2 m): palas inclinadas Np 1,21 frente a 1,27 de

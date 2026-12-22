@@ -51,7 +51,9 @@ def preparar_mezcla(flujo, mezcla, c, duracion, dt):
         if (flujo / ultimo / f).exists():
             shutil.copy(flujo / ultimo / f, mezcla / "0" / f)
     shutil.copy(flujo / "0" / "trazador", mezcla / "0" / "trazador")
-    T, H, R = c["T"], c["H"], c["T"] / 2
+    T, H = c["T"], c["H"]
+    Rx, Ry = (c["L"] / 2, c["A"] / 2) if c["forma"] == "rect" else (T / 2, T / 2)
+    R = generador.semiancho(c)
     a = c["azimut_corte"]
     pos = (0.6 * R * math.cos(a), 0.6 * R * math.sin(a), H - 0.1 * T)
     cab = generador.cabecera
@@ -61,7 +63,9 @@ regions ( sphereToCell {{ origin ({pos[0]} {pos[1]} {pos[2]}); radius {0.08 * T}
 """)
     sondas = []
     for fr, fz, az in ((0.3, 0.12, 0.4), (0.8, 0.12, 2.0), (0.5, 0.35, 3.6), (0.8, 0.5, 5.2), (0.3, 0.65, 1.2), (0.8, 0.88, 4.4), (0.5, 0.88, 2.8), (0.65, 0.25, 4.9)):
-        sondas.append(f"({fr * R * math.cos(az):.6f} {fr * R * math.sin(az):.6f} {fz * H:.6f})")
+        x, y = fr * Rx * math.cos(az), fr * Ry * math.sin(az)
+        zb = generador.z_fondo(c, math.hypot(x, y)) if c["forma"] == "cyl" else 0.0   # sobre el fondo curvo
+        sondas.append(f"({x:.6f} {y:.6f} {zb + fz * (H - zb):.6f})")
     difusion = "D 1e-09;" if c["laminar"] else "nut nut; alphaD 1; alphaDt 1.43;"
     cada = max(1, round(duracion / dt / 8))
     (mezcla / "system/controlDict").write_text(cab("dictionary", "controlDict") + f"""
