@@ -251,6 +251,12 @@ sec('Simulación en el navegador: agitadores de pared y malla');
   ok(low.some(t => /hélice 1 toca el fondo/.test(t)) && low.some(t => /hélice 2 toca el fondo/.test(t)) && low.length === 2, 'el aviso dice qué hélice toca el fondo, una sola vez cada una');
   ok(L.check(cfg, geom, Object.assign({}, side, { z: 5.5 })).every(t => /sale del líquido/.test(t)), 'el aviso dice que la hélice sale del líquido');
   ok(L.check(cfg, geom, Object.assign({}, side, { wallDist: 0 })).some(t => /contra la pared/.test(t)), 'el aviso dice que la hélice da contra la pared');
+  {
+    const big = C.defaultConfig(); Object.assign(big.tank, { T: 30, H: 8, Ht: 9 });
+    const bd = L.describe(big, C.tankGeom(big.tank), Object.assign({}, side, { D: 2.9, z: 6 }));
+    const fina = L.plan(bd, 5e8, 1200, 9e6, false), extra = L.plan(bd, 5e8, 3600, 16e6, false);
+    ok(extra.N > fina.N && extra.seconds > fina.seconds && L.cellsFor(bd, extra.N) <= 16e6, 'extrafina: malla más fina que «muy fina», sin pasar la memoria prevista');
+  }
   const st = L.setup({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / 80, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes });
   near(st.fluid * st.dx ** 3, Math.PI / 4 * 400 * 6, 0.03, 'volumen de la malla');
   ok(st.stepsPerRev > 100 && st.tau0 > 0.5, 'paso de tiempo razonable');

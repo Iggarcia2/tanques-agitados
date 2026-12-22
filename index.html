@@ -1981,7 +1981,8 @@ async function create(device, s) {
   const wide = Math.min(groups, 65535);
   /* de a pocos pasos por envío: el sistema corta la placa si un solo envío tarda más de unos segundos */
   function run(count) {
-    for (let done = 0; done < count; done += 4) submit(Math.min(4, count - done));
+    const lote = Math.max(1, Math.min(4, Math.floor(3e7 / s.n)));
+    for (let done = 0; done < count; done += lote) submit(Math.min(lote, count - done));
   }
   function submit(count) {
     const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
@@ -2188,7 +2189,7 @@ const MIN_D = 14;
 const minN = d => Math.ceil(MIN_D * d.T / d.D / 8) * 8;
 function plan(d, speed, budgetS, maxCells, mixing) {
   const rc = d.side ? 220 : 24, rf = d.side ? 60 : 16, rm = mixing ? (d.side ? 80 : 45) : 0;
-  const lo = Math.max(d.side ? 96 : 56, minN(d)), hi = Math.max(d.side ? 320 : 256, lo);
+  const extra = budgetS > 1200, lo = Math.max(d.side ? 96 : 56, minN(d)), hi = Math.max(d.side ? (extra ? 448 : 320) : (extra ? 384 : 256), lo);
   // la malla gruesa sólo sirve si el agitador sigue bien resuelto en ella
   const coarseOf = N => { const c = Math.max(Math.round(N / 2), minN(d)); return c < 0.8 * N ? c : 0; };
   const cost = N => { const c = coarseOf(N), fine = cellsFor(d, N) * spr(d, N); return ((c ? cellsFor(d, c) * spr(d, c) * rc + fine * rf : fine * (rc + rf)) + fine * rm * 1.3) / speed; };
@@ -2253,11 +2254,23 @@ async function develop(solver, s, ctx, opt) {
 }
 
 async function run(device, d, opts, ui) {
-  const lim = device.limits, maxCells = Math.min(opts.maxCells || 9e6, Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 80));
+  const lim = device.limits, maxCells = Math.min(opts.maxCells || (opts.budget > 1200 ? 16e6 : 9e6), Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 80));
   const t0 = performance.now(), ctx = { stop: ui.stop || (() => false), tick: async () => {} };
   const stage = (name, pct) => ui.stage && ui.stage(name, pct);
   let solver = null;
-  const make = async N => { const s = L.setup(lbmSpec(d, N)); solver = await L.create(device, s); return s; };
+  const make = async N => {                      // si la malla no entra en la memoria de la placa, prueba con una menor
+    for (;;) {
+      const s = L.setup(lbmSpec(d, N)), scoped = !!device.pushErrorScope;
+      if (scoped) { device.pushErrorScope('out-of-memory'); device.pushErrorScope('validation'); }
+      let sv = null, fail = null;
+      try { sv = await L.create(device, s); } catch (e) { fail = e; }
+      if (scoped) { const bad = await device.popErrorScope(), full = await device.popErrorScope(); fail = fail || full || bad; }
+      if (!fail) { solver = sv; return s; }
+      if (sv) sv.destroy();
+      if (N <= minN(d)) throw new Error('out of memory: ' + (fail.message || ''));
+      N = Math.max(minN(d), N - 32);
+    }
+  };
   try {
     // 1) velocidad de la placa
     stage('Midiendo la placa de video', 1);
@@ -2306,6 +2319,7 @@ async function run(device, d, opts, ui) {
     while (done < total) {
       if (ctx.stop()) throw new Stopped();
       solver.run(every); done += every; since += every; solver.addMean(); count++;
+      await solver.done();
       if (performance.now() - lastYield > 350 || done >= total) {
         const st = await solver.stats(since); P += st.power * since; since = 0; lastYield = performance.now();
         stage('Promediando el régimen continuo', 70 + 18 * done / total);
@@ -2946,7 +2960,7 @@ const API = 'https://api.github.com/repos/' + M.CFD_REPO;
 const TOKEN_KEY = 'tanques.github';
 const SIM_KEY = 'tanques.sim';
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Simulaciones+tanques&target_name=' + M.CFD_REPO.split('/')[0] + '&expires_in=365&actions=write';
-const SIM_TIMES = { rapida: ['Rápida (unos 3 minutos)', 180], buena: ['Buena (unos 8 minutos)', 480], fina: ['Muy fina (unos 20 minutos)', 1200] };
+const SIM_TIMES = { rapida: ['Rápida (unos 3 minutos)', 180], buena: ['Buena (unos 8 minutos)', 480], fina: ['Muy fina (unos 20 minutos)', 1200], extra: ['Extrafina (puede tardar una hora o más)', 3600] };
 let simQuality = 'rapida', simTimer = null, simFormHtml = '', simMsg = null, simBusy = false, simPending = [], simData = [];
 let simJob = null;                                       // simulación en curso en este navegador
 let simNew = null;                                       // resultado recién terminado: se muestra desplegado

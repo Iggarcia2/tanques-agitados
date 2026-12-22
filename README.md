@@ -27,6 +27,9 @@ claves. El resultado queda guardado en ese navegador y se puede descargar en PDF
   malla. Se resuelve hasta el régimen continuo (el arranque se descarta) y se promedia.
 - **Resultados:** velocidad media, zonas lentas, potencia, cortes en planta a varias alturas, corte
   vertical, zonas rápidas en 3D y, si se pide, ensayo de mezcla con tinta.
+- **Tiempo de cálculo:** rápida (unos 3 min), buena (8), muy fina (20) o extrafina (una hora o más, pide
+  una placa de 6 GB o más; si la malla no entra, usa una menor). Con una placa lenta se usa la malla
+  mínima y tarda más que lo indicado.
 - **Resolución:** el agitador mide al menos 14 celdas. Con 8 el chorro salía al revés; con 12 ya salía
   bien.
 - **Precisión (preliminar):** en el tanque de ejemplo, con la corrida todavía sin terminar de
