@@ -1995,12 +1995,14 @@ function simCard(d, open) {
   return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + '</small></summary>' + body + '</details>';
 }
 async function fetchIndex() {
-  if (simToken()) {                                  // por la API llega al instante; el archivo directo tarda unos minutos
-    const r = await ghApi('/contents/index.json?ref=resultados', { headers: { Accept: 'application/vnd.github.raw+json' } });
-    if (r.ok) return r.json();
+  // La API entrega la lista al día; el archivo directo queda en caché unos 5 min y se usa sólo si la API falla.
+  try {
+    const o = { headers: { Accept: 'application/vnd.github.raw+json' } }, url = '/contents/index.json?ref=resultados';
+    const r = simToken() ? await ghApi(url, o) : await fetch(API + url, Object.assign({ cache: 'no-store' }, o));
+    if (r.ok) return await r.json();
     if (r.status === 404) return [];
-  }
-  const r = await fetch(RAW + 'index.json?t=' + Date.now(), { cache: 'no-store' });
+  } catch (e) { /* sigue con el archivo directo */ }
+  const r = await fetch(RAW + 'index.json', { cache: 'no-store' });
   if (r.status === 404) return [];
   if (!r.ok) throw new Error(r.status);
   return r.json();
@@ -2016,9 +2018,10 @@ async function loadSims() {
     const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
     const cola = simPending.map(p => '<div class="sim-card"><p><span class="sim-st warn">En cola</span> ' + esc(p.nombre) + '</p></div>').join('');
     host.innerHTML = cola + data.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') ||
-      '<p class="hint">Todavía no hay simulaciones. La lista tarda unos minutos en reflejar un pedido nuevo.</p>';
+      '<p class="hint">Todavía no hay simulaciones. Un pedido nuevo tarda alrededor de un minuto en aparecer.</p>';
+    host.insertAdjacentHTML('beforeend', '<p class="hint">Consultado a las ' + new Date().toLocaleTimeString('es-AR') + '.</p>');
   } else host.innerHTML = '<p class="hint">No se pudo consultar la lista (¿sin conexión?). Pruebe «Actualizar».</p>';
-  if (document.body.dataset.tab === 'sim' && (simPending.length || data.some(d => d.estado === 'corriendo'))) simTimer = setTimeout(loadSims, simToken() ? 30000 : 60000);
+  if (document.body.dataset.tab === 'sim' && (simPending.length || data.some(d => d.estado === 'corriendo'))) simTimer = setTimeout(loadSims, simToken() ? 30000 : 90000);
 }
 
 /* ====================== render principal ====================== */
