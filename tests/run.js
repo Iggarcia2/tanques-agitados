@@ -247,6 +247,10 @@ sec('Simulación en el navegador: agitadores de pared y malla');
   }
   ok(L.check(cfg, geom, Object.assign({}, side, { D: 0.3 })).length > 0, 'hélice demasiado chica: no se simula');
   ok(L.check(cfg, geom, Object.assign({}, side, { z: 6.5 })).length > 0, 'hélice fuera del líquido: no se simula');
+  const low = L.check(cfg, geom, Object.assign({}, side, { z: 0.8, av: -20 }));
+  ok(low.some(t => /hélice 1 toca el fondo/.test(t)) && low.some(t => /hélice 2 toca el fondo/.test(t)) && low.length === 2, 'el aviso dice qué hélice toca el fondo, una sola vez cada una');
+  ok(L.check(cfg, geom, Object.assign({}, side, { z: 5.5 })).every(t => /sale del líquido/.test(t)), 'el aviso dice que la hélice sale del líquido');
+  ok(L.check(cfg, geom, Object.assign({}, side, { wallDist: 0 })).some(t => /contra la pared/.test(t)), 'el aviso dice que la hélice da contra la pared');
   const st = L.setup({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / 80, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes });
   near(st.fluid * st.dx ** 3, Math.PI / 4 * 400 * 6, 0.03, 'volumen de la malla');
   ok(st.stepsPerRev > 100 && st.tau0 > 0.5, 'paso de tiempo razonable');

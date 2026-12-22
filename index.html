@@ -2161,9 +2161,16 @@ function check(cfg, geom, side) {
     r(side.theta, 8, 60, 'Ángulo de pala entre 8 y 60°.'); r(side.rpm, 0.5, 2000, 'Velocidad entre 0,5 y 2000 rpm.');
     for (const u of sideUnits(side)) if (!(Math.abs(u.ah) <= 80 && Math.abs(u.av) <= 75)) { no.push('Ángulos: horizontal entre −80 y 80°, vertical entre −75 y 75°.'); break; }
     if (!no.length) {
-      const d = describe(cfg, geom, side);
-      if (d.rotors.some(q => q.pos[2] < 0.1 * q.D || q.pos[2] > H - 0.1 * q.D || Math.hypot(q.pos[0], q.pos[1]) > geom.Rb - 0.05 * q.D))
-        no.push('Alguna hélice queda fuera del líquido, contra el fondo o contra la pared: revise altura, separación, distancia a la pared e inclinación.');
+      const d = describe(cfg, geom, side), props = Math.round(side.props), dicho = new Set();
+      d.rotors.forEach((q, i) => {
+        const k = i % props + 1, z = q.pos[2], rh = Math.hypot(q.pos[0], q.pos[1]);
+        const half = q.D / 2 * Math.hypot(q.axis[0], q.axis[1]);                 // media altura del disco que barre
+        const piso = d.rect ? 0 : geom.bottomZ(Math.min(rh, geom.Rb)), cual = props > 1 ? 'La hélice ' + k : 'La hélice';
+        const avisar = (tipo, texto) => { if (!dicho.has(tipo + k)) { dicho.add(tipo + k); no.push(texto); } };
+        if (z - half < piso - 0.02 * q.D) avisar('f', cual + ' toca el fondo: su centro queda a ' + es(z) + ' m de altura y necesita al menos ' + es(piso + half) + ' m. Suba la «Altura de la primera hélice»' + (k > 1 ? ', o reduzca la separación o la inclinación.' : ' (se mide desde el fondo).'));
+        else if (z + half > H + 0.02 * q.D) avisar('s', cual + ' sale del líquido: su centro queda a ' + es(z) + ' m y el nivel es ' + es(H) + ' m. Baje la «Altura de la primera hélice».');
+        if (rh > geom.Rb - 0.05 * q.D) avisar('p', cual + ' queda contra la pared o la atraviesa: revise la distancia a la pared, la separación y los ángulos.');
+      });
     }
   }
   if (!no.length) {
@@ -2944,7 +2951,7 @@ const simSave = () => { try { localStorage.setItem(SIM_KEY, JSON.stringify(simPr
 
 /* datos de las hélices laterales: los que el usuario no tocó salen del tamaño del tanque */
 const SIDE_FIELDS = [['n', 'Cantidad de agitadores', ''], ['props', 'Hélices en cada eje', ''], ['D', 'Diámetro de la hélice', 'm'], ['nb', 'Palas por hélice', ''], ['rpm', 'Velocidad', 'rpm'],
-  ['z', 'Altura de la primera hélice', 'm'], ['wallDist', 'Distancia de la primera hélice a la pared', 'm'], ['gap', 'Separación entre hélices sobre el eje', 'm'],
+  ['z', 'Altura de la primera hélice desde el fondo', 'm'], ['wallDist', 'Distancia de la primera hélice a la pared', 'm'], ['gap', 'Separación entre hélices sobre el eje', 'm'],
   ['W', 'Ancho de pala', 'm'], ['theta', 'Ángulo de pala', '°'], ['azimut', 'Posición del primer agitador en la pared', '°']];
 function sideValues() {
   const g = M.tankGeom(S.cfg.tank), T = g.Teq, H = Math.min(S.cfg.tank.H, S.cfg.tank.Ht), r = v => Math.round(v * 100) / 100;
