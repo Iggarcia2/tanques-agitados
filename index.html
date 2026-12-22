@@ -130,6 +130,14 @@ input[type=checkbox]{accent-color:var(--pri)}
 .anim .flow{animation:flujo var(--flow-dur,1s) linear infinite}
 @keyframes flujo{to{stroke-dashoffset:-16}}
 
+.fixbox{border:1px solid #6b5320;background:var(--warnbg);color:#fde7b0;border-radius:var(--r);padding:10px 14px;font-size:.88rem}
+.fixbox.done{border-color:#24543a;background:var(--okbg);color:#bbf7d0}
+.fixbox ul{margin:6px 0 8px;padding-left:20px;color:var(--ink)}
+.fixbox .fx-res{margin-bottom:8px}
+.fixbox details{margin-top:8px}
+.fixbox summary{cursor:pointer}
+.fixline{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;font-size:.86rem;color:#fde7b0}
+
 /* clases del SVG */
 .tank-fill{fill:#0f1922}
 .liq{fill:#17455f}
@@ -940,7 +948,90 @@ function optimize(cfg, opt) {
   return { rows, skipped, total };
 }
 
-Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize });
+/* ---------- corregir todo: cambia los datos de diseño que sacan los resultados del rango ---------- */
+/* Lo que está mal: resultados fuera de rango o sin correlación, y alertas de error o aviso. */
+function issues(r) {
+  const out = [], bad = st => st === 'oor' || st === 'none';
+  const add = (st, notes) => { if (bad(st)) (notes || []).forEach(n => { if (!out.includes(n)) out.push(n); }); };
+  if (!r.ok) return out;
+  add(r.Np.st, r.Np.notes); add(r.P.st, r.P.notes); add(r.Nq.st, r.Nq.notes);
+  if (!r.mix.valid) add('none', r.mix.reasons); else add(r.mix.st, r.mix.notes);
+  if (r.solids) add(r.solids.Njs ? r.solids.st : 'none', r.solids.notes);
+  if (r.gas) add(r.gas.Pg == null ? 'none' : r.gas.PgSt, r.gas.notes);
+  r.alerts.forEach(a => { if (a.sev !== 'info' && !out.includes(a.text)) out.push(a.text); });
+  return out;
+}
+/* Devuelve { cfg, changes[], pending[], before, after }; no modifica la configuración recibida. */
+function autoFix(cfg) {
+  const c = JSON.parse(JSON.stringify(cfg)), r0 = compute(cfg), r3 = M.r3, changes = [];
+  const sum = r => ({ P: r.ok && r.P.v != null ? r.P.v : null, motor: r.ok && r.motor ? r.motor.std : null });
+  if (!issues(r0).length) return { cfg: c, changes, pending: [], before: sum(r0), after: sum(r0) };
+  const tk = c.tank, im = c.imp, b = c.baffles, wall = im.type === 'anchor' || im.type === 'ribbon';
+  const m = v => fnum(v, 4).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') + ' m';
+
+  if (tk.H > tk.Ht) { tk.Ht = r3(tk.H * 1.25); changes.push('Altura total del tanque: ' + m(cfg.tank.Ht) + ' → ' + m(tk.Ht)); }
+  const wasRect = tk.shape === 'rect', rectTxt = 'rectangular ' + m(tk.L).replace(' m', '') + ' × ' + m(tk.W);
+  if (wasRect) { tk.T = r3(tankGeom(tk).Teq); tk.shape = 'cyl'; tk.bottom = 'flat'; }
+  let g = tankGeom(tk), H = Math.min(tk.H, tk.Ht), reshaped = false;
+  const fast = !wall && c.fluid.mu < 0.05;   // la relación H ≈ T sólo importa para el tiempo de mezcla turbulento
+  if (fast && (H / g.Teq < 0.67 || H / g.Teq > 1.5)) {   // mismo volumen con nivel = diámetro
+    const V = g.Vof(H); let lo = 0.01, hi = 500;
+    for (let i = 0; i < 60; i++) { const x = (lo + hi) / 2; if (tankGeom(Object.assign({}, tk, { T: x, Ht: x })).Vof(x) < V) lo = x; else hi = x; }
+    tk.T = tk.H = r3(lo); tk.Ht = r3(lo * 1.25); g = tankGeom(tk); H = tk.H; reshaped = true;
+  }
+  const dims = (D, lvl, top) => 'T = ' + m(D) + ', nivel ' + m(lvl) + ', altura total ' + m(top);
+  if (wasRect) changes.push('Tanque: ' + rectTxt + ' → cilíndrico de fondo plano, mismo volumen (' + dims(tk.T, H, tk.Ht) + ')');
+  else if (reshaped) changes.push('Proporción del tanque, mismo volumen: ' + dims(cfg.tank.T, cfg.tank.H, cfg.tank.Ht) + ' → ' + dims(tk.T, H, tk.Ht));
+  const T = g.Teq;
+
+  if (!wall && im.nImp > 1) { changes.push('Impulsores: ' + im.nImp + ' → 1'); im.nImp = 1; }
+  /* agitador: diámetro dentro de rango y geometría de palas de referencia */
+  const spec = IMP[im.type], lo = Math.max(spec.dtHab[0], spec.dtVal ? spec.dtVal[0] : 0), hi = Math.min(spec.dtHab[1], spec.dtVal ? spec.dtVal[1] : 1);
+  const resize = D => { const k = D / im.D; for (const q of ['W', 't', 'dh']) im[q] = M.r4(im[q] * k); im.D = D; im.L = M.r4(Math.max(0.001, (D - im.dh) / 2)); };
+  if (im.D / T < lo - 1e-9 || im.D / T > hi + 1e-9) resize(r3(M.DT_DEFAULT[im.type] * T));
+  const zwie = c.fluid.solids.on && im.type === 'rushton' && im.SOv == null;   // la tabla de S exige 6 palas, D/W = 5 y C = T/4
+  if (zwie && im.nb !== 6) { changes.push('Palas: ' + im.nb + ' → 6'); im.nb = 6; }
+  if (zwie && Math.abs(im.W / im.D - 0.2) > 0.01) { changes.push('Ancho de pala W: ' + m(im.W) + ' → ' + m(im.D / 5)); im.W = M.r4(im.D / 5); }
+  if (im.type === 'pbt' && im.NpOv == null && (im.theta < 20 || im.theta > 90)) { changes.push('Ángulo de pala: ' + im.theta + '° → 45°'); im.theta = 45; }
+  if (im.type === 'marine' && (im.pitch < 1 || im.pitch > 1.5)) { const q = clamp(im.pitch, 1, 1.5); changes.push('Paso/diámetro: ' + fnum(im.pitch, 3) + ' → ' + fnum(q, 3)); im.pitch = q; }
+  /* bafles */
+  const Re = compute(c).Re.v;
+  if (wall || Re < 300) {
+    if (b.on && b.n > 0) { b.on = false; changes.push('Bafles: quitarlos (' + (wall ? 'no van con un agitador de pared' : 'no sirven con un fluido tan viscoso') + ')'); }
+  } else if (!bafflesInfo(c, g, H).fully || b.gap > b.w / 2) {
+    Object.assign(b, { on: true, n: 4, w: r3(T / 10), len: r3(H), gap: 0, bd: 0 });
+    changes.push('Bafles: poner 4 estándar (ancho ' + m(b.w) + ', altura ' + m(b.len) + ')');
+  } else if (b.len < H * 0.9) b.len = r3(H);
+  /* posición: nada fuera del líquido ni chocando */
+  const rin = () => { const bf = bafflesInfo(c, g, H); return bf.on ? bf.rin : g.Rb; };
+  if (!wall && im.D / 2 >= rin()) resize(r3(1.8 * rin()));
+  if (!wall) {
+    const hz = impGeom(im).hz, zl = im.C - hz / 2, zh = im.C + hz / 2;
+    const offC = zwie && Math.abs(im.C / T - 0.25) > 0.05;
+    if (offC || zl < g.bottomZ(im.D / 2) || zh > H || H - zh < 0.5 * im.D) {
+      const C0 = im.C; im.C = r3(Math.max(zwie ? T / 4 : Math.min(T, H) / 3, g.bottomZ(im.D / 2) + hz));
+      if (Math.abs(C0 - im.C) > 1e-3) changes.push('Altura del agitador C: ' + m(C0) + ' → ' + m(im.C));
+    }
+  } else {
+    const zb = g.bottomZ(im.D / 2) + 0.02 * T;
+    if (im.C - im.h / 2 < zb - 0.02 * T - 1e-9 || im.C + im.h / 2 > H) {
+      im.h = r3(Math.max(0.1 * H, Math.min(0.8 * H, 0.92 * H - zb))); im.C = r3(zb + im.h / 2);
+      changes.push('Altura del agitador: h = ' + m(im.h) + ', C = ' + m(im.C));
+    }
+  }
+  if (Math.abs(im.D - cfg.imp.D) > 1e-3) changes.push('Diámetro del agitador D: ' + m(cfg.imp.D) + ' → ' + m(im.D));
+  if (!wall && im.spacing < im.D) im.spacing = im.D;
+  /* velocidad: sólidos sin suspender o impulsor inundado */
+  let r = compute(c);
+  if (r.ok && r.solids && r.solids.Njs && !r.solids.suspended) im.rpm = Math.ceil(r.solids.rpm * 1.05);
+  for (let i = 0; i < 60; i++) { r = compute(c); if (!r.ok || !r.gas || !r.gas.flooded) break; im.rpm = Math.ceil(im.rpm * 1.05); }
+  if (im.rpm !== cfg.imp.rpm) changes.push('Velocidad: ' + fnum(cfg.imp.rpm, 3) + ' → ' + fnum(im.rpm, 3) + ' rpm');
+
+  r = compute(c);
+  return { cfg: changes.length ? c : JSON.parse(JSON.stringify(cfg)), changes, pending: issues(changes.length ? r : r0), before: sum(r0), after: sum(r) };
+}
+
+Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ====================================================================
@@ -1796,13 +1887,34 @@ function animFrame(dt) {
 /* ====================== alertas ====================== */
 function renderAlerts(res) {
   const order = { error: 0, warn: 1, info: 2 }, al = res.alerts.slice().sort((a, b) => order[a.sev] - order[b.sev]);
-  $('#alerts').innerHTML = al.length ? al.map(a => '<div class="al ' + a.sev + '">' + esc(a.text) + '</div>').join('') : '<div class="al ok">Sin alertas con la configuración actual.</div>';
+  const fx = M.autoFix(S.cfg), list = a => '<ul>' + a.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+  S.fix = fx.changes.length ? fx : null;
+  let box = '';
+  if (S.fixed && S.fixed.snap === snap()) box = '<div class="fixbox done"><b>✔ Cambios aplicados</b>' + list(S.fixed.changes) + '<button type="button" class="btn sm" data-fixundo="1">Deshacer</button></div>';
+  else if (fx.changes.length) {
+    const kw = v => v == null ? '—' : fnum(v / 1000, 3) + ' kW', mot = v => v == null ? '—' : Dw.tr(v, 3) + ' kW';
+    box = '<div class="fixbox"><b>Hay resultados fuera de rango.</b> El botón cambia esto:' + list(fx.changes) +
+      '<div class="fx-res">' + [['Potencia en el eje', kw(fx.before.P), kw(fx.after.P)], ['motor', mot(fx.before.motor), mot(fx.after.motor)]].map(q => q[0] + ' ' + (q[1] === q[2] ? q[1] + ' (igual)' : q[1] + ' → ' + q[2])).join(' · ') + '</div>' +
+      (fx.cfg.tank.shape !== S.cfg.tank.shape || fx.cfg.tank.T !== S.cfg.tank.T ? '<div class="fx-res">Cambia el tanque del cálculo: si el suyo ya está construido, los valores nuevos no lo representan.</div>' : '') +
+      '<button type="button" class="btn acc" data-fix="1">Corregir todo</button>' +
+      (fx.pending.length ? '<details><summary>Quedará sin resolver (' + fx.pending.length + ')</summary>' + list(fx.pending) + '</details>' : '') + '</div>';
+  }
+  const items = al.map(a => '<div class="al ' + a.sev + '">' + esc(a.text) + '</div>').join('');
+  $('#alerts').innerHTML = box + (items || (box ? '' : '<div class="al ok">Sin alertas con la configuración actual.</div>'));
+}
+function applyFix() {
+  const fx = S.fix; if (!fx) return;
+  if (S.histTimer) pushHist();
+  S.cfg = JSON.parse(JSON.stringify(fx.cfg)); S.baffAuto = false; S.fixed = { snap: snap(), changes: fx.changes };
+  pushHist(); store.set(K_CFG, snap()); afterReplace(); toast('Cambios aplicados. Puede volver atrás con «Deshacer».');
 }
 
 /* ====================== tarjetas de resultados ====================== */
+const NOTES_SEEN = new Set();
 function crd(o) {
   const st = o.st || 'ok', val = o.vtxt != null ? o.vtxt : (o.v == null ? '—' : F(o.v, o.sig || 4));
-  const notes = (o.notes || []).filter(Boolean);
+  /* cada nota se muestra una sola vez, en la primera tarjeta que la usa */
+  const notes = (o.notes || []).filter(n => n && !NOTES_SEEN.has(n)); notes.forEach(n => NOTES_SEEN.add(n));
   return '<div class="card st-' + st + '"><div class="k"><span>' + o.k + '</span>' + (o.src ? '<a class="src" href="#src-' + o.src + '" data-src="' + o.src + '">fuente</a>' : '') + '</div>' +
     '<div class="v">' + val + (o.u && o.v != null ? ' <small>' + o.u + '</small>' : '') + '</div>' + (o.sub ? '<div class="s2">' + o.sub + '</div>' : '') +
     (st !== 'ok' ? '<span class="badge">' + ST_TXT[st] + '</span>' : '') +
@@ -1811,6 +1923,8 @@ function crd(o) {
 function renderResults(res) {
   const im = S.cfg.imp, srcNp = (res.used.find(u => /^np_/.test(u)) || 'power');
   const g = [];
+  NOTES_SEEN.clear();
+  if (S.fix) g.push('<div class="fixline"><span>Hay valores fuera de rango.</span><button type="button" class="btn sm acc" data-fix="1">Corregir todo</button><button type="button" class="btn sm" data-fixsee="1">Ver qué cambia</button></div>');
   g.push('<h3 class="grp" style="margin-top:0">Potencia y régimen</h3><div class="cards">' +
     crd({ k: 'Número de Reynolds', v: res.Re.v, sig: 4, vtxt: F(res.Re.v, 4), sub: '<span class="reg">' + REG_TXT[res.regime] + '</span>', src: 're' }) +
     crd({ k: 'Número de potencia Np', v: res.Np.v, sig: 4, st: res.Np.st, notes: res.Np.notes, src: srcNp, sub: res.manual ? 'incluye datos del fabricante' : '' }) +
@@ -2253,6 +2367,11 @@ function init() {
     else { for (const e of [vz, al, tb]) out.insertBefore(e, out.firstChild); }
   };
   $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
+  $('.layout').addEventListener('click', e => {
+    if (e.target.closest('[data-fix]')) applyFix();
+    else if (e.target.closest('[data-fixundo]')) undo();
+    else if (e.target.closest('[data-fixsee]')) $('#alerts').scrollIntoView({ block: 'center', behavior: REDUCED ? 'auto' : 'smooth' });
+  });
   $('#sumbar').addEventListener('click', e => { if (e.target.closest('[data-al]')) { showTab('diseno'); $('#alerts').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }); } });
   showTab('diseno');
   place(); if (mq.addEventListener) mq.addEventListener('change', place);

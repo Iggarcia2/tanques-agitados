@@ -139,6 +139,29 @@ sec('Búsqueda del mejor agitador');
   ok(JSON.stringify(c) === JSON.stringify(M.defaultConfig()), 'la búsqueda no modifica la configuración');
 }
 
+sec('Corregir todo');
+{
+  const base = M.autoFix(M.defaultConfig());
+  ok(base.changes.length === 0, 'el ejemplo no tiene nada que corregir');
+  const rc = mk(c => { c.tank.shape = 'rect'; c.tank.L = 3; c.tank.W = 2; c.tank.H = 1.5; c.imp.type = 'rushton'; Object.assign(c.imp, M.impDefaults('rushton', 0.8, 2.76, 1.5), { D: 0.8, nb: 4 }); });
+  const antes = JSON.stringify(rc), r0 = M.compute(rc), fx = M.autoFix(rc), r1 = M.compute(fx.cfg);
+  ok(r0.Np.st === 'oor' && !r0.mix.valid, 'tanque rectangular: parte fuera de rango');
+  ok(fx.cfg.tank.shape === 'cyl' && Math.abs(r1.V / r0.V - 1) < 0.005, 'pasa a cilíndrico con el mismo volumen');
+  ok(r1.Np.st !== 'oor' && r1.mix.valid && r1.mix.st !== 'oor' && fx.pending.length === 0, 'después: nada fuera de rango ni pendiente');
+  ok(fx.cfg.imp.nb === 4 && fx.after.motor <= fx.before.motor, 'no toca las palas si no hace falta');
+  ok(fx.changes.some(t => /cilíndrico/.test(t)) && fx.changes.some(t => /Bafles/.test(t)), 'lista lo que cambia');
+  ok(JSON.stringify(rc) === antes, 'no modifica la configuración recibida');
+  ok(M.autoFix(fx.cfg).changes.length === 0, 'aplicarlo dos veces no cambia nada más');
+  const big = M.autoFix(mk(c => { c.imp.D = 1.9; c.imp.C = 2.4; }));
+  ok(!M.compute(big.cfg).alerts.some(a => a.sev === 'error'), 'resuelve choques e impulsor fuera del líquido');
+  const flat = M.autoFix(mk(c => { c.tank.T = 6; c.tank.H = 1.5; c.imp.D = 2; })), rf = M.compute(flat.cfg);
+  ok(rf.H / rf.T > 0.99 && rf.H / rf.T < 1.01 && rf.mix.st !== 'oor', 'tanque muy chato: mismo volumen con H = T');
+  const visc = mk(c => { c.fluid.rho = 1261; c.fluid.mu = 1.41; }), fv = M.autoFix(visc);
+  ok(fv.cfg.fluid.mu === 1.41 && fv.pending.length > 0, 'no cambia el fluido y avisa lo que queda');
+  const sol = M.autoFix(mk(c => { c.fluid.solids.on = true; c.imp.rpm = 20; c.imp.type = 'rushton'; Object.assign(c.imp, M.impDefaults('rushton', 0.67, 2, 2)); }));
+  ok(M.compute(sol.cfg).solids.suspended, 'sube las rpm hasta suspender los sólidos');
+}
+
 sec('Adaptar agitador y bafles al cambiar el tanque');
 {
   const big = mk(c => { c.tank.T = 37; c.tank.Ht = 10; c.tank.H = 9; c.imp.D = 12.4; c.imp.W = 2.48; c.imp.dh = 1.86; c.imp.C = 3; c.baffles.w = 3.7; c.baffles.len = 9; });
@@ -154,7 +177,7 @@ sec('Adaptar agitador y bafles al cambiar el tanque');
 }
 
 sec('Textos obligatorios en la interfaz');
-for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
+for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Corregir todo', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
   ok(html.includes(s), 'index.html contiene «' + s + '»');
 ok(!/<script[^>]+src=/.test(html) && !/<link[^>]+href=["']https?:/.test(html) && !/@import/.test(html), 'archivo autocontenido: sin scripts ni estilos externos');
 
