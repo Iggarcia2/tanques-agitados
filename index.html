@@ -2257,14 +2257,15 @@ const spr = (d, N) => 2 * PI / (L.TIP * 2 / (d.D / (d.T / N)));                 
 const MIN_D = 14;
 const minN = d => Math.ceil(MIN_D * d.T / d.D / 8) * 8;
 function plan(d, speed, budgetS, maxCells, mixing) {
-  const rc = d.side ? 220 : 24, rf = d.side ? 60 : 16, rm = mixing ? (d.side ? 80 : 45) : 0;
+  const rc = d.side ? 220 : 24, rf = d.side ? 60 : 16, rm = mixing ? (d.side ? 80 : 45) : 0, rmMax = mixing ? (d.side ? 250 : 120) : 0;   // tinta: vueltas típicas y máximas
   const extra = budgetS > 1200, lo = Math.max(d.side ? 96 : 56, minN(d)), hi = Math.max(d.side ? (extra ? 448 : 320) : (extra ? 384 : 256), lo);
   // la malla gruesa sólo sirve si el agitador sigue bien resuelto en ella
   const coarseOf = N => { const c = Math.max(Math.round(N / 2), minN(d)); return c < 0.8 * N ? c : 0; };
-  const cost = N => { const c = coarseOf(N), fine = cellsFor(d, N) * spr(d, N); return ((c ? cellsFor(d, c) * spr(d, c) * rc + fine * rf : fine * (rc + rf)) + fine * rm * 1.3) / speed; };
+  const cost = N => { const c = coarseOf(N), fine = cellsFor(d, N) * spr(d, N); return (c ? cellsFor(d, c) * spr(d, c) * rc + fine * rf : fine * (rc + rf)) / speed; };
+  const dye = (N, revs) => cellsFor(d, N) * spr(d, N) * revs * 1.3 / speed;
   let N = lo;
-  for (let n = lo; n <= hi; n += 8) if (cellsFor(d, n) <= maxCells && cost(n) <= budgetS) N = n;
-  return { N, seconds: cost(N), coarse: coarseOf(N), rc, rf, fits: cellsFor(d, N) <= maxCells };
+  for (let n = lo; n <= hi; n += 8) if (cellsFor(d, n) <= maxCells && cost(n) + dye(n, rm) <= budgetS) N = n;
+  return { N, seconds: cost(N), mix: dye(N, rmMax), coarse: coarseOf(N), rc, rf, fits: cellsFor(d, N) <= maxCells };
 }
 const lbmSpec = (d, N) => ({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / N, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes, hmin: 0.55 });
 /* velocidad de la malla gruesa interpolada a la fina */
@@ -2325,7 +2326,8 @@ async function develop(solver, s, ctx, opt) {
 async function run(device, d, opts, ui) {
   const lim = device.limits, maxCells = Math.min(opts.maxCells || (opts.budget > 1200 ? 16e6 : 9e6), Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 80));
   const t0 = performance.now(), ctx = { stop: ui.stop || (() => false), tick: async () => {} };
-  const stage = (name, pct) => ui.stage && ui.stage(name, pct);
+  const stage = (name, pct, left) => ui.stage && ui.stage(name, pct, left);
+  ctx.stage = stage; ctx.skip = ui.skip || (() => false);
   let solver = null;
   const make = async N => {                      // si la malla no entra en la memoria de la placa, prueba con una menor
     for (;;) {
@@ -2423,11 +2425,13 @@ async function mixTest(d, solver, s, ctx, opts) {
   solver.startMixing(field);
   const rev = s.stepsPerRev, every = Math.max(1, Math.round(rev / 12)), curve = [], snaps = [], t0 = performance.now();
   const max = (opts.maxMix ?? (d.side ? 250 : 120)) * rev;
-  let done = 0, lastOut = 0, nextSnap = d.side ? 8 * rev : 3 * rev;
+  let done = 0, lastOut = 0, cut = false, nextSnap = d.side ? 8 * rev : 3 * rev;
   while (done < max) {
     if (ctx.stop()) throw new Stopped();
+    if (ctx.skip() && curve.length) { cut = true; break; }          // se entrega lo calculado hasta acá
     solver.run(every); done += every;
     const v = await solver.probes(), time = done * s.dt;
+    ctx.stage('Ensayo de mezcla con tinta', 89 + 8 * Math.min(1, done / max), (performance.now() - t0) / 1000 * Math.max(0, max - done) / done);
     curve.push([time, ...v]);
     if (v.some(x => Math.abs(x - 1) > 0.05)) lastOut = done;
     if (done >= nextSnap && snaps.length < 4) { const sc = await solver.readScalar(); snaps.push({ time, plane: verticalPlane(s, sc, 1, d.plane) }); nextSnap *= 2; }
@@ -2435,7 +2439,7 @@ async function mixTest(d, solver, s, ctx, opts) {
     if (done - lastOut > Math.max(8 * rev, 0.3 * done) && done > 10 * rev) break;
   }
   const reached = curve.length && curve[curve.length - 1].slice(1).every(x => Math.abs(x - 1) <= 0.05);
-  return { t95: reached ? lastOut * s.dt : null, tiempo: done * s.dt, curve, snaps };
+  return { t95: cut ? undefined : reached ? lastOut * s.dt : null, tiempo: done * s.dt, curve, snaps, cut };
 }
 
 /* ---- cortes ---- */
@@ -2690,6 +2694,7 @@ function results(d, s, U, power, mix, info) {
   const avisos = [];
   if (!info.coarse.stable && !info.fine.stable) avisos.push('El flujo todavía seguía cambiando al terminar: tome los valores con reserva o elija más tiempo.');
   const cellsD = D / s.dx;
+  if (mix && mix.cut) avisos.push('El ensayo de tinta se terminó antes, a los ' + sig(mix.tiempo, 3) + ' s: no se sabe cuánto tarda en mezclar.');
   avisos.push(d.side ? 'La potencia es orientativa: todavía no se comparó con un equipo real.'
     : 'La potencia calculada en el navegador puede alejarse bastante de la real (en las pruebas, +55 % con palas inclinadas y −20 % con Rushton): para elegir el motor use la de las fórmulas.');
   if (cellsD < 24) avisos.push('El agitador mide sólo ' + Math.round(cellsD) + ' celdas: la potencia y el chorro cercano son aproximados.');
@@ -3194,7 +3199,7 @@ function renderSimForm(force) {
     '<div class="sim-go"><label>Agitadores <select id="simMode">' + opt('center', 'El de la pestaña Diseño (vertical, al centro)', simPrefs.mode) + opt('side', 'Hélices laterales, entran por la pared', simPrefs.mode) + '</select></label></div>';
   if (side) h += sideForm(side) + (no.length ? '' : '<img class="sim-plano" alt="Ubicación de los agitadores y sentido del empuje" src="' + MixLbm.layoutImage(MixLbm.describe(S.cfg, geom, side)) + '">');
   h += '<div class="sim-go"><label>Tiempo de cálculo <select id="simTime">' + Object.keys(SIM_TIMES).map(k => opt(k, SIM_TIMES[k][0], simPrefs.time)).join('') + '</select></label>' +
-    '<label class="sim-check"><input type="checkbox" id="simMix"' + (simPrefs.mixing ? ' checked' : '') + '> Ensayo de mezcla con tinta</label></div>';
+    '<label class="sim-check"><input type="checkbox" id="simMix"' + (simPrefs.mixing ? ' checked' : '') + '> Ensayo de mezcla con tinta (agrega mucho tiempo)</label></div>';
   if (no.length) h += '<div class="al warn">Todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>';
   else if (!gpu) h += '<div class="al warn">Este navegador no puede usar la placa de video para calcular (falta WebGPU). Use Chrome o Edge actualizados en una computadora.</div>';
   else h += '<p><b>Se va a simular:</b> ' + esc(simName(side)) + '.<br><b>Líquido:</b> densidad ' + F(fl.rho, 4) + ' kg/m³, viscosidad ' + F(fl.mu * 1000, 4) + ' mPa·s, nivel ' + F(Math.min(S.cfg.tank.H, S.cfg.tank.Ht), 4) + ' m. <small>Se cambian en la pestaña Diseño.</small>' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
@@ -3300,10 +3305,11 @@ async function startLocal() {
   const box = $('#simrun');
   box.hidden = false;
   box.innerHTML = '<div class="sim-running"><p><b>Simulando:</b> ' + esc(job.name) + '</p><progress id="simProg" max="100" value="0"></progress><p class="hint" id="simStage">Preparando…</p><p class="hint" id="simInfo"></p>' +
-    '<canvas id="simLive" role="img" aria-label="Velocidades mientras se calcula"></canvas><p class="hint" id="simScale"></p><button type="button" class="btn" id="simStop">Detener</button></div>';
-  $('#simStop').addEventListener('click', () => { job.stop = true; $('#simStage').textContent = 'Deteniendo…'; });
+    '<canvas id="simLive" role="img" aria-label="Velocidades mientras se calcula"></canvas><p class="hint" id="simScale"></p><div class="sim-go"><button type="button" class="btn" id="simSkip" hidden>Terminar sin esperar la tinta</button><button type="button" class="btn" id="simStop">Detener y descartar</button></div></div>';
+  $('#simStop').addEventListener('click', () => { if (!confirm('Se pierde todo lo calculado. ¿Detener?')) return; job.stop = true; $('#simStage').textContent = 'Deteniendo…'; });
+  $('#simSkip').addEventListener('click', () => { job.skip = true; $('#simSkip').hidden = true; });
   let stage = 'Preparando', pct = 0, device = null, gpuError = '', lock = null;
-  const clock = setInterval(() => { const e = $('#simStage'); if (e && !job.stop) e.textContent = stage + '. Lleva ' + simElapsed(Date.now() - job.t0) + (job.total ? ' de aproximadamente ' + simElapsed(job.total * 1000) : '') + '.'; }, 1000);
+  const clock = setInterval(() => { const e = $('#simStage'); if (!e || job.stop) return; const ya = Date.now() - job.t0; e.textContent = stage + '. Lleva ' + simElapsed(ya) + (job.left != null ? '; faltan como mucho ' + simElapsed(job.left * 1000) : !job.total ? '' : ya > job.total * 1000 ? ' (más de lo estimado)' : ' de aproximadamente ' + simElapsed(job.total * 1000)) + '.'; }, 1000);
   const warn = e => { e.preventDefault(); e.returnValue = ''; };
   addEventListener('beforeunload', warn);
   try {
@@ -3316,8 +3322,9 @@ async function startLocal() {
     const d = MixLbm.describe(cfg, geom, side);
     const res = await MixLbm.run(device, d, Object.assign({ budget: SIM_TIMES[tiempo][1], mixing: simPrefs.mixing }, window.SIM_OPTS), {   // SIM_OPTS: sólo para pruebas
       stop: () => job.stop,
-      stage: (name, p) => { stage = name; pct = Math.max(pct, p); const e = $('#simProg'); if (e) e.value = pct; },
-      plan: (pl, speed, cells) => { job.total = pl.seconds; $('#simInfo').textContent = 'Malla fina de ' + (cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas. Su placa calcula ' + Math.round(speed / 1e6) + ' millones de celdas por segundo.'; },
+      skip: () => job.skip,
+      stage: (name, p, left) => { stage = name; job.left = left; pct = Math.max(pct, p); const e = $('#simProg'), k = $('#simSkip'); if (e) e.value = pct; if (k) k.hidden = !!job.skip || left == null; },
+      plan: (pl, speed, cells) => { job.total = pl.seconds; $('#simInfo').textContent = 'Malla fina de ' + (cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas. Su placa calcula ' + Math.round(speed / 1e6) + ' millones de celdas por segundo.' + (pl.mix ? ' Después del flujo viene el ensayo de tinta, que puede sumar hasta ' + simElapsed(pl.mix * 1000) + '.' : ''); },
       live: async f => drawLive(f)
     });
     if (gpuError) throw new Error(gpuError);
