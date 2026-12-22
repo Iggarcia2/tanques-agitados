@@ -160,6 +160,29 @@ sec('Corregir todo');
   ok(fv.cfg.fluid.mu === 1.41 && fv.pending.length > 0, 'no cambia el fluido y avisa lo que queda');
   const sol = M.autoFix(mk(c => { c.fluid.solids.on = true; c.imp.rpm = 20; c.imp.type = 'rushton'; Object.assign(c.imp, M.impDefaults('rushton', 0.67, 2, 2)); }));
   ok(M.compute(sol.cfg).solids.suspended, 'sube las rpm hasta suspender los sólidos');
+  const sr = M.autoFix(mk(c => { c.tank.shape = 'rect'; c.fluid.solids.on = true; })), rs = M.compute(sr.cfg);
+  ok(rs.solids.st !== 'oor' && rs.solids.suspended, 'sólidos en tanque rectangular: T/D queda dentro de la tabla');
+  const again = M.IMP_ORDER.filter(type => {
+    const c = mk(c => { c.tank.shape = 'rect'; c.fluid.solids.on = true; const D = M.r3(M.DT_DEFAULT[type] * 2); Object.assign(c.imp, M.impDefaults(type, D, 2, 2), { type, D, spacing: D }); });
+    return M.autoFix(M.autoFix(c).cfg).changes.length;
+  });
+  ok(!again.length, 'con sólidos alcanza con apretar una vez ' + again.join(', '));
+}
+
+{
+  const stuck = [];
+  for (const type of M.IMP_ORDER) for (const shape of ['cyl', 'rect']) {
+    const c = mk(c => {
+      c.tank.shape = shape; const D = M.r3(M.DT_DEFAULT[type] * 2);
+      Object.assign(c.imp, M.impDefaults(type, D, 2, 2), { type, D, spacing: D });
+      if (type === 'anchor' || type === 'ribbon') { c.baffles.on = false; c.imp.h = 1.4; c.imp.C = 0.75; }
+    });
+    const f = M.autoFix(c);
+    if (f.pending.length || M.autoFix(f.cfg).changes.length) stuck.push(type + ' ' + shape);
+  }
+  ok(!stuck.length, 'con agua, cualquier agitador queda dentro de rango de una sola vez ' + stuck.join(', '));
+  const mar = M.autoFix(mk(c => { c.imp.type = 'marine'; Object.assign(c.imp, M.impDefaults('marine', 0.5, 2, 2), { D: 0.5 }); }));
+  ok(mar.cfg.imp.type === 'hydro' && mar.changes.some(t => /^Agitador: Hélice marina → Hidrofoil/.test(t)), 'hélice marina: propone hidrofoil y lo anuncia');
 }
 
 sec('Adaptar agitador y bafles al cambiar el tanque');

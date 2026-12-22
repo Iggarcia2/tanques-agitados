@@ -15,7 +15,7 @@ Aplicación web en español, en **un solo archivo HTML** (sin dependencias, sin 
 
 ## Qué hace
 
-**Pantalla.** Modo oscuro. Si hay resultados fuera de rango, «Corregir todo» muestra qué datos de diseño cambia (forma del tanque, bafles, diámetro, altura, rpm), qué no puede resolver, y se puede deshacer; cada nota de cálculo aparece una sola vez. La tinta (simulación de mezcla) está junto al dibujo y las líneas de flujo se animan. Los datos principales quedan a la vista y los detalles en «Avanzado». El contenido se reparte en las pestañas Diseño, Mezcla, Optimizar, Comparar y Fuentes; la barra superior muestra siempre los resultados clave.
+**Pantalla.** Modo oscuro. Si hay resultados fuera de rango, «Corregir todo» muestra qué datos de diseño cambia (tipo de agitador, forma del tanque, bafles, diámetro, altura, rpm), qué no puede resolver, y se puede deshacer; cada nota de cálculo aparece una sola vez. La tinta (simulación de mezcla) está junto al dibujo y las líneas de flujo se animan. Los datos principales quedan a la vista y los detalles en «Avanzado». El contenido se reparte en las pestañas Diseño, Mezcla, Optimizar, Comparar y Fuentes; la barra superior muestra siempre los resultados clave.
 
 **Tanque.** Cilíndrico vertical o rectangular. Fondo plano, toriesférico (DIN 28011), semiesférico o cónico con ángulo editable. El volumen se calcula con la geometría, fondo incluido.
 
@@ -62,7 +62,7 @@ Supuestos del ejemplo que no estaban en el pedido: altura total del tanque 2,5 m
 ```
 index.html                    La app completa (HTML + CSS + JS en un solo archivo)
 favicon.svg                   Ícono de la pestaña (y apple-touch-icon.png para accesos directos)
-tests/run.js                  139 comprobaciones del motor, la simulación y la interfaz (Node, sin dependencias)
+tests/run.js                  143 comprobaciones del motor, la simulación y la interfaz (Node, sin dependencias)
 tests/dump_engine.js          Carga el motor desde index.html para las pruebas
 tests/verificar_ejemplo.py    Contraste independiente con la librería fluids
 tests/gen_correlaciones.js    Genera docs/correlaciones.md desde el catálogo de la app
@@ -75,7 +75,7 @@ docs/verificacion-ejemplo.md  Resultados del contraste del ejemplo y de los vol�
 ## Pruebas
 
 ```bash
-npm test            # 139 comprobaciones, sólo requiere Node 18 o superior
+npm test            # 143 comprobaciones, sólo requiere Node 18 o superior
 npm run test:py     # contraste con fluids: pip install fluids
 npm run docs        # regenera docs/correlaciones.md
 ```
