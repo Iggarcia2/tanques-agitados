@@ -1149,40 +1149,101 @@ function pdfWrap(s, size, max) {
   }
   out.push(line); return out;
 }
-/* bloques: {titulo} | {sub} | {texto} | {tabla:[[…]], anchos:[…]} | {imagen:{datos,w,h}, leyenda}. Devuelve una cadena de bytes. */
+/* bloques: {portada:{titulo,sub,detalle:[]}} | {destacados:[[rótulo,valor]]} | {titulo} | {sub} | {texto} | {avisos:[]} |
+   {tabla:[[…]], anchos:[…], cabecera, rotulos} | {imagen:{datos,w,h}, leyenda, alto} | {grilla:[{imagen,leyenda}]} | {salto}. Devuelve una cadena de bytes. */
 function pdfBuild(bloques, pie) {
-  const PW = 595.28, PH = 841.89, MG = 42, AN = PW - 2 * MG, pages = [], imgs = [];
-  let ops, y;
-  const page = () => { ops = []; pages.push(ops); y = PH - MG; };
-  const room = h => { if (y - h < MG + 20) page(); };
+  const PW = 595.28, PH = 841.89, MG = 42, AN = PW - 2 * MG, FONDO = 46, pages = [], imgs = [];
+  const C = { tinta: '0.09 0.13 0.18', gris: '0.40 0.45 0.51', blanco: '1 1 1', claro: '0.78 0.86 0.90', marca: '0.05 0.45 0.43',
+    noche: '0.05 0.13 0.20', suave: '0.945 0.965 0.975', raya: '0.85 0.88 0.90', ambar: '0.80 0.50 0.08', crema: '0.995 0.955 0.875' };
+  let ops, y, figura = 0, encabezado = '';
+  const page = () => { ops = []; pages.push(ops); y = PH - (pages.length > 1 ? 56 : MG); };
+  const room = h => { if (y - h < FONDO) page(); };
   const n2 = v => Math.round(v * 100) / 100;
-  const txt = (s, x, yy, size, bold, gray) => ops.push('BT /F' + (bold ? 2 : 1) + ' ' + size + ' Tf ' + (gray || 0) + ' g ' + n2(x) + ' ' + n2(yy) + ' Td (' + s.replace(/[\\()]/g, '\\$&') + ') Tj ET');
-  const para = (s, size, bold, gray) => pdfWrap(s, size, AN).forEach(l => { room(size * 1.4); y -= size * 1.4; txt(l, MG, y, size, bold, gray); });
+  const txt = (s, x, yy, size, bold, color) => ops.push('BT /F' + (bold ? 2 : 1) + ' ' + size + ' Tf ' + (color || C.tinta) + ' rg ' + n2(x) + ' ' + n2(yy) + ' Td (' + s.replace(/[\\()]/g, '\\$&') + ') Tj ET');
+  const rect = (x, yy, w, h, color) => ops.push(color + ' rg ' + n2(x) + ' ' + n2(yy) + ' ' + n2(w) + ' ' + n2(h) + ' re f');
+  const linea = (x1, yy, x2, color) => ops.push((color || C.raya) + ' RG 0.6 w ' + n2(x1) + ' ' + n2(yy) + ' m ' + n2(x2) + ' ' + n2(yy) + ' l S');
+  const para = (s, size, bold, color) => pdfWrap(s, size, AN).forEach(l => { room(size * 1.45); y -= size * 1.45; txt(l, MG, y, size, bold, color); });
+  const centrado = (s, x, w, yy, size, color) => txt(s, x + Math.max(0, (w - pdfWidth(s, size)) / 2), yy, size, false, color);
+  /* una figura dentro del ancho w, con su número y leyenda debajo; devuelve la altura usada */
+  const dibujar = (f, x, w, maxH, medir) => {
+    const im = f.imagen, k = Math.min(w / im.w, maxH / im.h), iw = im.w * k, ih = im.h * k;
+    const ley = f.leyenda ? pdfWrap('Figura ' + (figura + 1) + '. ' + f.leyenda, 8.5, w) : [];
+    const h = ih + 8 + ley.length * 12 + 10;
+    if (medir) return h;
+    const ix = x + (w - iw) / 2;
+    imgs.push(im); if (f.leyenda) figura++;
+    ops.push('q ' + n2(iw) + ' 0 0 ' + n2(ih) + ' ' + n2(ix) + ' ' + n2(y - ih) + ' cm /Im' + imgs.length + ' Do Q');
+    ops.push(C.raya + ' RG 0.6 w ' + n2(ix) + ' ' + n2(y - ih) + ' ' + n2(iw) + ' ' + n2(ih) + ' re S');
+    ley.forEach((l, i) => centrado(l, x, w, y - ih - 13 - 12 * i, 8.5, C.gris));
+    return h;
+  };
   page();
   for (const b of bloques) {
-    if (b.titulo) { para(b.titulo, 17, true); y -= 4; }
-    else if (b.sub) { y -= 10; room(70); para(b.sub, 12, true); y -= 4; }
-    else if (b.texto) para(b.texto, 9.5, false, b.gris ? 0.35 : 0);
-    else if (b.tabla) {
+    if (b.portada) {
+      const p = b.portada, nombre = pdfWrap(p.sub || '', 12, AN), det = (p.detalle || []).flatMap(d => pdfWrap(d, 9, AN));
+      const h = 68 + nombre.length * 17 + det.length * 13 + 14;
+      encabezado = pdfClean(p.titulo + (p.sub ? '  ·  ' + p.sub : ''));
+      rect(0, PH - h, PW, h, C.noche); rect(0, PH - h - 4, PW, 4, C.marca);
+      let yy = PH - 46; txt(pdfClean(p.titulo), MG, yy, 22, true, C.blanco); yy -= 8;
+      nombre.forEach(l => { yy -= 17; txt(l, MG, yy, 12, false, C.blanco); }); yy -= 6;
+      det.forEach(l => { yy -= 13; txt(l, MG, yy, 9, false, C.claro); });
+      y = PH - h - 18;
+    } else if (b.destacados) {
+      const n = Math.min(4, b.destacados.length), gap = 8, w = (AN - gap * (n - 1)) / n;
+      if (!n) continue;
+      const rot = b.destacados.slice(0, n).map(d => pdfWrap(d[0], 8, w - 18)), h = 46 + Math.max(...rot.map(r => r.length)) * 10.5;
+      room(h + 6); y -= h;
+      b.destacados.slice(0, n).forEach((d, i) => {
+        const x = MG + i * (w + gap), valor = pdfClean(d[1]);
+        rect(x, y, w, h, C.suave); rect(x, y + h - 3, w, 3, C.marca);
+        txt(valor, x + 9, y + h - 27, Math.min(17, Math.max(10, 17 * (w - 18) / pdfWidth(valor, 17))), true, i ? C.tinta : C.marca);
+        rot[i].forEach((l, k) => txt(l, x + 9, y + h - 43 - 10.5 * k, 8, false, C.gris));
+      });
+      y -= 6;
+    } else if (b.titulo) { para(b.titulo, 17, true); y -= 4; }
+    else if (b.sub) {
+      y -= 12; room(80); y -= 17;
+      rect(MG, y - 2, 4, 15, C.marca); txt(pdfClean(b.sub), MG + 11, y + 1, 12.5, true); y -= 9;
+    } else if (b.texto) { y -= 2; para(b.texto, 9, false, b.gris ? C.gris : C.tinta); }
+    else if (b.avisos) {
+      if (!b.avisos.length) continue;
+      const lineas = b.avisos.map(a => pdfWrap(a, 9, AN - 26)), h = lineas.reduce((s, l) => s + l.length * 12.5 + 4, 8);
+      y -= 8; room(h); y -= h;
+      rect(MG, y, AN, h, C.crema); rect(MG, y, 4, h, C.ambar);
+      let yy = y + h - 4;
+      lineas.forEach(ls => { ls.forEach(l => { yy -= 12.5; txt(l, MG + 14, yy, 9); }); yy -= 4; });
+    } else if (b.tabla) {
       const widths = b.anchos.map(a => a * AN);
       b.tabla.forEach((row, ri) => {
-        const bold = ri === 0 && b.cabecera, cells = row.map((c, i) => pdfWrap(c, 9, widths[i] - 8)), h = Math.max(...cells.map(c => c.length)) * 12 + 5;
+        const cab = ri === 0 && b.cabecera, cells = row.map((c, i) => pdfWrap(c, 9, widths[i] - 16)), h = Math.max(...cells.map(c => c.length)) * 12 + 8;
         room(h);
+        if (cab) rect(MG, y - h, AN, h, C.noche); else if (ri % 2 === (b.cabecera ? 0 : 1)) rect(MG, y - h, AN, h, C.suave);
         let x = MG;
-        cells.forEach((lines, i) => { lines.forEach((l, k) => txt(l, x + 3, y - 11 - 12 * k, 9, bold)); x += widths[i]; });
-        y -= h;
-        ops.push('0.8 G 0.5 w ' + MG + ' ' + n2(y) + ' m ' + n2(MG + AN) + ' ' + n2(y) + ' l S');
+        cells.forEach((lines, i) => {
+          const color = cab ? C.blanco : b.rotulos && i === 0 ? C.gris : C.tinta;
+          lines.forEach((l, k) => txt(l, x + 8, y - 13 - 12 * k, 9, cab || (b.cabecera && i === 1), color)); x += widths[i];
+        });
+        y -= h; linea(MG, y, MG + AN);
       });
     } else if (b.imagen) {
-      const im = b.imagen, k = Math.min(AN / im.w, 300 / im.h), w = im.w * k, h = im.h * k;
-      room(h + 26);
-      if (b.leyenda) { y -= 18; txt(pdfClean(b.leyenda), MG, y, 10, true); y -= 5; }
-      imgs.push(im); y -= h;
-      ops.push('q ' + n2(w) + ' 0 0 ' + n2(h) + ' ' + n2(MG + (AN - w) / 2) + ' ' + n2(y) + ' cm /Im' + imgs.length + ' Do Q');
-      y -= 6;
-    }
+      const h = dibujar(b, MG, AN, b.alto || 300, true);
+      room(h); dibujar(b, MG, AN, b.alto || 300); y -= h;
+    } else if (b.grilla) {
+      const gap = 14, w = (AN - gap) / 2;
+      for (let i = 0; i < b.grilla.length; i += 2) {
+        const par = b.grilla.slice(i, i + 2), medidas = par.map(f => dibujar(f, MG, w, b.alto || 320, true)), h = Math.max(...medidas);
+        room(h); par.forEach((f, k) => dibujar(f, MG + k * (w + gap), w, b.alto || 320)); y -= h;
+      }
+    } else if (b.salto) { if (ops.length) page(); }
   }
-  pages.forEach((p, i) => { ops = p; txt(pdfClean((pie || '') + '  ·  Página ' + (i + 1) + ' de ' + pages.length), MG, 24, 7.5, false, 0.4); });
+  pages.forEach((p, i) => {
+    ops = p;
+    if (i && encabezado) { txt(pdfWrap(encabezado, 8, AN)[0], MG, PH - 28, 8, false, C.gris); linea(MG, PH - 36, PW - MG); }
+    linea(MG, 36, PW - MG);
+    const num = 'Página ' + (i + 1) + ' de ' + pages.length;
+    txt(pdfClean(pie || ''), MG, 24, 7.5, false, C.gris);
+    txt(pdfClean(num), PW - MG - pdfWidth(num, 7.5), 24, 7.5, false, C.gris);
+  });
   // objetos: 1 catálogo, 2 páginas, 3 y 4 fuentes, luego imágenes, luego (página, contenido) por hoja
   const objs = [], firstImg = 5, firstPage = firstImg + imgs.length;
   const stream = (dict, data) => '<< ' + dict + ' /Length ' + data.length + ' >>\nstream\n' + data + '\nendstream';
@@ -2452,7 +2513,7 @@ function arrows(g, plane, ax, ay, x0, y0, sc, flipY, vmax) {
 /* corte listo para el informe. Horizontal: y hacia arriba; vertical: z hacia arriba */
 function sliceImage(plane, opt) {
   const sc = Math.max(1, Math.min(760 / plane.w, 640 / plane.h)), W = Math.round(plane.w * sc), H = Math.round(plane.h * sc);
-  const [c, g] = canvas(Math.max(W + 130, 620), Math.max(H + 60, opt.bare ? 0 : 340));
+  const [c, g] = canvas(Math.max(W + 130, 620), Math.max(H + 60, opt.threshold != null ? 0 : 340));
   title(g, opt.title, c.width);
   const x0 = Math.max(10, (c.width - 110 - W) / 2), y0 = 40;
   g.imageSmoothingEnabled = true; g.drawImage(heat(plane, opt.vmax, true, opt.threshold), x0, y0, W, H);
@@ -3254,15 +3315,31 @@ async function simJpeg(url) {
 }
 async function simPdf(d) {
   const v = simView(d), n = v.cabecera.length;
-  const bloques = [{ titulo: 'Informe de simulación CFD' }, { texto: d.nombre + ' · ' + new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) },
-    { texto: v.calculo, gris: true },
-    ...(simMedia(v) ? [{ sub: 'Velocidad media de todo el líquido: ' + simMedia(v) }] : []),
-    { sub: 'Datos de entrada' }, { tabla: v.entradas, anchos: [0.24, 0.76] },
+  const media = simMedia(v), claves = [], resto = v.filas.filter(q => !/^Velocidad media/.test(q[0]));
+  if (media) claves.push(['Velocidad media de todo el líquido', media]);
+  for (const re of [/^Potencia en el eje/, /zonas lentas|^Volumen con menos/, /^Volumen con más/, /^Tiempo de mezcla/, /^Número de potencia/]) {
+    const q = resto.find(x => re.test(x[0])); if (q && claves.length < 4 && q[1] !== '—') claves.push([q[0], q[1]]);
+  }
+  const bloques = [{ portada: { titulo: 'Informe de simulación CFD', sub: d.nombre, detalle: [new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'long', timeStyle: 'short' }), v.calculo] } },
+    { destacados: claves },
+    { sub: 'Datos de entrada' }, { tabla: v.entradas, anchos: [0.24, 0.76], rotulos: true },
     { sub: v.titulo }, { tabla: [v.cabecera, ...v.filas], anchos: n === 3 ? [0.5, 0.25, 0.25] : [0.6, 0.4], cabecera: true },
     { tabla: v.extras, anchos: n === 3 ? [0.5, 0.5] : [0.6, 0.4] },
-    ...v.avisos.map(a => ({ texto: 'Aviso: ' + a })),
-    { texto: 'La superficie se considera plana (sin vórtice) y el líquido es uno solo (sin sólidos ni gas).', gris: true }];
-  for (const im of v.imagenes) bloques.push({ imagen: await simJpeg(im.url), leyenda: im.titulo });
+    { avisos: v.avisos },
+    { texto: 'La superficie se considera plana (sin vórtice) y el líquido es uno solo (sin sólidos ni gas).', gris: true },
+    { salto: true }];
+  // figuras: los cortes en planta van juntos, de a dos por fila
+  let grilla = null;
+  for (const im of v.imagenes) {
+    const fig = { imagen: await simJpeg(im.url), leyenda: im.titulo };
+    if (/^Velocidad en planta/.test(im.titulo)) {
+      if (!grilla) bloques.push({ salto: true }, { sub: 'Velocidad en planta' }, { grilla: grilla = [] });
+      grilla.push(fig);
+    } else {
+      if (grilla) { bloques.push({ salto: true }); grilla = null; }
+      bloques.push(Object.assign(fig, { alto: 290 }));
+    }
+  }
   const pdf = M.pdfBuild(bloques, 'Predimensionamiento: no reemplaza la verificación del fabricante ni de un especialista');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, c => c.charCodeAt(0))], { type: 'application/pdf' }));
