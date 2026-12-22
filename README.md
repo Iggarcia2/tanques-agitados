@@ -10,27 +10,50 @@ Aplicación web en español, en **un solo archivo HTML** (sin dependencias, sin 
 
 ## Simulación realista (CFD)
 
-La pestaña «Simulación» lanza GitHub Actions (`.github/workflows/simulacion.yml`), que corre OpenFOAM
-y publica el resultado en la rama `resultados`, de donde lo lee la app. **Las medidas y los resultados
-quedan públicos.** Sólo puede lanzarlo quien tenga permiso de escritura en el repositorio.
+La pestaña «Simulación» tiene dos caminos.
 
-Para lanzar sin salir de la página se necesita, una sola vez, una clave personal de GitHub
-(*fine-grained*) limitada a este repositorio con el permiso «Actions: Read and write». Queda guardada
-en el navegador. Sin clave, la app abre un issue ya completado para confirmarlo en GitHub (sólo corre
-si lo abre el dueño).
+### En el navegador (botón «Simular acá»)
+
+Calcula con la placa de video (WebGPU: Chrome o Edge en una computadora), sin enviar datos ni pedir
+claves. El resultado queda guardado en ese navegador y se puede descargar en PDF o borrar.
+
+- **Agitadores:** el vertical de la pestaña Diseño (Rushton, palas inclinadas o paleta) o **hélices
+  laterales que entran por la pared**: de 1 a 4, con 1 o 2 hélices por eje.
+- **Ángulos de las hélices laterales,** en ejes propios de cada agitador: *x* tangente a la pared y
+  horizontal, *y* perpendicular a la pared hacia adentro, *z* hacia arriba. Por defecto apuntan
+  perpendiculares a la pared. Se cambian todos juntos o uno por uno. Un dibujo muestra hacia dónde
+  empuja cada hélice.
+- **Método:** Lattice Boltzmann D3Q19 con turbulencia LES (Smagorinsky). El agitador gira dentro de la
+  malla. Se resuelve hasta el régimen continuo (el arranque se descarta) y se promedia.
+- **Resultados:** velocidad media, zonas lentas, potencia, cortes en planta a varias alturas, corte
+  vertical, zonas rápidas en 3D y, si se pide, ensayo de mezcla con tinta.
+- **Resolución:** el agitador mide al menos 14 celdas. Con 8 el chorro salía al revés; con 12 ya salía
+  bien.
+- **Precisión (preliminar):** en el tanque de ejemplo, con la corrida todavía sin terminar de
+  estabilizarse, la velocidad media dio 0,32 m/s con palas inclinadas y 0,37 m/s con Rushton, contra
+  0,38 y 0,45 m/s de OpenFOAM. La potencia se aleja más: +55 % con palas inclinadas y −20 % con Rushton.
+  Las hélices laterales **no están comparadas** con un equipo real ni con otro programa, y la pala es
+  genérica (no el perfil de un fabricante).
+
+### En GitHub con OpenFOAM (opcional, sólo agitador vertical)
+
+Lanza GitHub Actions (`.github/workflows/simulacion.yml`), que corre OpenFOAM y publica en la rama
+`resultados`. **Las medidas y los resultados quedan públicos.** Sólo puede lanzarlo quien tenga permiso
+de escritura en el repositorio: con una clave *fine-grained* limitada a este repositorio («Actions: Read
+and write»), guardada en el navegador, o confirmando un issue en GitHub.
 
 - Alcance: cilindro (fondo plano, cónico, semiesférico o toriesférico) o tanque rectangular; Rushton,
   palas inclinadas o paleta; con o sin bafles; un solo líquido.
-- Método: flujo estacionario con referencia rotante (MRF), turbulencia k-ε realizable, superficie plana
-  sin fricción; la mezcla transporta un trazador sobre ese flujo congelado.
-- Contraste (calidad rápida, tanque de ejemplo de 2 m): palas inclinadas Np 1,21 frente a 1,27 de
-  bibliografía (−5 %); Rushton Np 4,3 frente a 5,5 (−21 %). El tiempo de mezcla dio 46 s frente a 28,5 s
-  de la correlación. Es un modelo para comparar alternativas, no reemplaza un ensayo.
+- Método: flujo estacionario con referencia rotante (MRF), k-ε realizable, superficie plana sin
+  fricción; la mezcla transporta un trazador sobre ese flujo congelado.
+- Contraste (calidad rápida, tanque de ejemplo): palas inclinadas Np 1,21 frente a 1,27 de bibliografía
+  (−5 %); Rushton Np 4,3 frente a 5,5 (−21 %). El tiempo de mezcla dio 46 s frente a 28,5 s de la
+  correlación.
 - Correr a mano (requiere Docker, numpy y matplotlib):
   `python3 cfd/correr.py configuracion.json /tmp/trabajo /tmp/salida rapida`
+- Borrar una simulación la saca de la lista; la historia de la rama `resultados` la conserva.
 
-Cada simulación terminada se puede **descargar en PDF** (datos, resultados, imágenes y gráfica de
-mezcla) y **borrar** de la lista (pide la clave; la historia de la rama `resultados` la conserva).
+Ninguno de los dos reemplaza un ensayo.
 
 ## Uso rápido
 

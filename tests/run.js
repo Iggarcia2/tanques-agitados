@@ -211,6 +211,47 @@ sec('Informe en PDF');
   ok(pdf.slice(xref, xref + 4) === 'xref' && filas.every((l, i) => pdf.startsWith((i + 1) + ' 0 obj', +l.slice(0, 10))), 'la tabla de referencias apunta a cada objeto');
 }
 
+sec('Simulación en el navegador: agitadores de pared y malla');
+{
+  const vm = require('vm'), ctx = { console }; ctx.globalThis = ctx; ctx.window = ctx; vm.createContext(ctx);
+  for (const id of ['core', 'lbm']) vm.runInContext(html.match(new RegExp('<script id="' + id + '">([\\s\\S]*?)</script>'))[1], ctx, { filename: id });
+  const L = ctx.MixLbm, C = ctx.MixCore, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const az of [0, 90, 180, 251]) {
+    const e = L.unitAxes(az), cr = [e.x[1] * e.y[2] - e.x[2] * e.y[1], e.x[2] * e.y[0] - e.x[0] * e.y[2], e.x[0] * e.y[1] - e.x[1] * e.y[0]];
+    ok(Math.abs(dot(e.x, e.y)) < 1e-12 && Math.abs(dot(cr, e.z) - 1) < 1e-12, 'ejes propios x, y, z a ' + az + '°: ortogonales y a derechas');
+  }
+  const cfg = C.defaultConfig(); Object.assign(cfg.tank, { T: 20, H: 6, Ht: 7 }); const geom = C.tankGeom(cfg.tank);
+  const side = { n: 2, props: 2, D: 2.5, nb: 2, rpm: 25, z: 4.5, wallDist: 1.5, gap: 3, W: 0.3, theta: 25, azimut: 180, ah: 0, av: 0, same: true };
+  const jet = r => r.axis.map(v => -v), inward = r => { const h = Math.hypot(r.pos[0], r.pos[1]); return [-r.pos[0] / h, -r.pos[1] / h, 0]; };
+  const d = L.describe(cfg, geom, side);
+  ok(d.rotors.length === 4 && L.check(cfg, geom, side).length === 0, 'dos agitadores de dos hélices: cuatro rotores, sin objeciones');
+  near(dot(jet(d.rotors[0]), inward(d.rotors[0])), 1, 1e-9, 'por defecto empuja perpendicular a la pared, hacia adentro');
+  near(Math.hypot(d.rotors[0].pos[0], d.rotors[0].pos[1]), 8.5, 1e-9, 'primera hélice a la distancia pedida de la pared');
+  near(Math.hypot(...d.rotors[1].pos.map((v, i) => v - d.rotors[0].pos[i])), 3, 1e-9, 'segunda hélice a la separación pedida');
+  const down = L.describe(cfg, geom, Object.assign({}, side, { av: -45 }));
+  near(jet(down.rotors[0])[2], -Math.SQRT1_2, 1e-9, 'ángulo vertical negativo: empuja hacia abajo');
+  ok(down.rotors[1].pos[2] < down.rotors[0].pos[2] && Math.hypot(down.rotors[1].pos[0], down.rotors[1].pos[1]) < Math.hypot(down.rotors[0].pos[0], down.rotors[0].pos[1]), 'con el eje inclinado, la segunda hélice queda más adentro y más abajo');
+  const turned = L.describe(cfg, geom, Object.assign({}, side, { ah: 30 }));
+  for (const i of [0, 2]) near(dot(jet(turned.rotors[i]), L.unitAxes(i ? 360 : 180).x), 0.5, 1e-9, 'ángulo horizontal positivo gira hacia el x propio del agitador ' + (i / 2 + 1));
+  const own = Object.assign({}, side, { same: false, units: [{ azimut: 180, ah: 0, av: 0 }, { azimut: 90, ah: -20, av: 10 }] });
+  const o = L.describe(cfg, geom, own);
+  near(jet(o.rotors[2])[2], Math.sin(10 * Math.PI / 180), 1e-9, 'cada agitador con sus propios ángulos');
+  near(o.rotors[2].pos[1], 8.5, 1e-9, 'cada agitador en su posición en la pared');
+  near(dot(jet(o.rotors[0]), inward(o.rotors[0])), 1, 1e-9, 'el otro agitador no cambia');
+  for (const s of [side, null]) {
+    const dd = L.describe(cfg, geom, s);
+    for (const budget of [180, 1200]) {
+      const pl = L.plan(dd, 3e8, budget, 9e6, false), cells = N => dd.D / (dd.T / N);
+      ok(cells(pl.N) >= L.MIN_D && (!pl.coarse || cells(pl.coarse) >= L.MIN_D), (s ? 'pared' : 'central') + ', ' + budget + ' s: el agitador nunca mide menos de ' + L.MIN_D + ' celdas');
+    }
+  }
+  ok(L.check(cfg, geom, Object.assign({}, side, { D: 0.3 })).length > 0, 'hélice demasiado chica: no se simula');
+  ok(L.check(cfg, geom, Object.assign({}, side, { z: 6.5 })).length > 0, 'hélice fuera del líquido: no se simula');
+  const st = L.setup({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / 80, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes });
+  near(st.fluid * st.dx ** 3, Math.PI / 4 * 400 * 6, 0.03, 'volumen de la malla');
+  ok(st.stepsPerRev > 100 && st.tau0 > 0.5, 'paso de tiempo razonable');
+}
+
 sec('Textos obligatorios en la interfaz');
 for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Corregir todo', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
   ok(html.includes(s), 'index.html contiene «' + s + '»');

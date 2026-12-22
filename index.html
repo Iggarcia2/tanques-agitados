@@ -155,10 +155,24 @@ a.btn.acc{color:#fff}
 .sim-st.ok{background:var(--okbg);color:#bbf7d0}.sim-st.warn{background:var(--warnbg);color:#fde7b0}.sim-st.error{background:var(--errbg);color:#fecaca}
 .sim-acc{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
 .sim-del{margin-left:auto;color:#fecaca;border-color:#7f1d1d}
+.sim-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px 12px;margin:6px 0 10px}
+.sim-fields label{display:flex;flex-direction:column;justify-content:space-between;gap:3px;font-size:.82rem;color:var(--mut)}
+.sim-fields input,.sim-fields select,#simform .sim-go select{min-height:40px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:4px 10px;max-width:100%}
+.sim-check{display:flex;gap:6px;align-items:center}
+#simform label.sim-check{flex-wrap:nowrap;min-height:40px}
+#simform .sim-check input{width:18px;height:18px;min-height:0;flex:none;margin:0}
+.sim-plano{display:block;max-width:100%;height:auto;background:#fff;border-radius:8px;margin:10px 0}
+.sim-units input{width:100%;min-width:64px;min-height:34px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:2px 6px}
+.sim-gh{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:6px 12px}
+.sim-gh>summary{cursor:pointer;min-height:32px;color:var(--mut)}
+.sim-running{border:1px solid var(--edge);border-radius:10px;padding:8px 14px;margin-top:10px;background:var(--field)}
+.sim-running progress{width:100%;height:14px;accent-color:var(--pri)}
+.sim-running canvas{max-width:100%;height:auto;background:#fff;border-radius:6px}
+#simform .sim-go label{max-width:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .sim-imgs{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:10px}
 .sim-imgs figure{margin:0;min-width:0}
 .sim-imgs figcaption{font-size:.8rem;color:var(--mut);margin-bottom:3px}
-.sim-imgs img{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;display:block}
+.sim-imgs img{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px;display:block}
 
 /* clases del SVG */
 .tank-fill{fill:#0f1922}
@@ -301,7 +315,7 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
     <div class="panel" id="optpanel" data-tabs="optimizar"><h2>Buscar el mejor agitador</h2><div id="optimizer"></div></div>
     <div class="panel" id="respanel" data-tabs="diseno"><h2>Resultados</h2><div id="results"></div></div>
     <div class="panel" data-tabs="diseno"><h2>Potencia en función de las RPM</h2><div id="chartP"></div></div>
-    <div class="panel" id="simpanel" data-tabs="sim"><h2>Simulación realista <span class="tag">CFD con OpenFOAM</span></h2><div id="simform"></div><div class="sim-head"><h3>Simulaciones</h3><button type="button" class="btn sm" id="simReload">Actualizar</button></div><div id="simlist" aria-live="polite"></div></div>
+    <div class="panel" id="simpanel" data-tabs="sim"><h2>Simulación realista <span class="tag">CFD</span></h2><div id="simform"></div><div id="simrun" hidden></div><div class="sim-head"><h3>Simulaciones</h3><button type="button" class="btn sm" id="simReload">Actualizar</button></div><div id="simlist" aria-live="polite"></div></div>
     <div class="panel" data-tabs="comparar"><h2>Guardar y comparar configuraciones</h2><div id="compare"></div></div>
     <div class="panel" id="srcpanel" data-tabs="fuentes"><h2>Fuentes y rangos de validez</h2><div id="sources"></div></div>
     <div class="panel" data-tabs="fuentes"><h2>Verificación del ejemplo de apertura</h2><div id="selfcheck"></div></div>
@@ -1655,6 +1669,948 @@ Object.assign(M, { Draw: { side, top, impSideSVG, impTopSVG, sidePointToWorld, P
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
+<script id="lbm">
+/* ---------- Simulación en el navegador: Lattice Boltzmann D3Q19 en WebGPU ----------
+ * Turbulencia LES (Smagorinsky), colisión regularizada, agitadores como cuerpo móvil forzado
+ * (su forma se evalúa en cada paso, en cualquier posición e inclinación), paredes por rebote,
+ * superficie plana sin fricción y trazador por volúmenes finitos (van Leer).
+ * Unidades de red: dx = dt = 1, ρ = 1. */
+(function (root) {
+'use strict';
+const PI = Math.PI;
+const C = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, -1, 0], [1, -1, 0], [-1, 1, 0],
+  [1, 0, 1], [-1, 0, -1], [1, 0, -1], [-1, 0, 1], [0, 1, 1], [0, -1, -1], [0, 1, -1], [0, -1, 1]];
+const W = C.map(c => [1 / 3, 1 / 18, 1 / 36][Math.abs(c[0]) + Math.abs(c[1]) + Math.abs(c[2])]);
+const OPP = C.map(c => C.findIndex(d => d[0] === -c[0] && d[1] === -c[1] && d[2] === -c[2]));
+const MIRZ = C.map(c => C.findIndex(d => d[0] === c[0] && d[1] === c[1] && d[2] === -c[2]));
+const MAX_ROTORS = 8, ROTOR_FLOATS = 24;
+const TIP = 0.1;                                  // velocidad de punta en unidades de red
+
+/* spec: { tank: {Lx, Ly, H, solid(x,y,z) en m}, rotors: [...en m y rad/s], rho, mu, n, probes, inject }
+ * rotor: { pos:[x,y,z], axis:[..] (el chorro sale hacia -axis), type, D, W, t, theta (grados), nb, dh, disc, omega, shaft, rs } */
+function setup(spec) {
+  const tk = spec.tank, dx = spec.dx;
+  const pad = 1;
+  const nx = Math.round(tk.Lx / dx) + 2 * pad, ny = Math.round(tk.Ly / dx) + 2 * pad, nz = Math.max(4, Math.round(tk.H / dx)) + pad;
+  const n = nx * ny * nz;
+  const x0 = -(nx * dx) / 2, y0 = -(ny * dx) / 2, z0 = -pad * dx;
+  const flags = new Uint32Array(n);
+  let fluid = 0;
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + (i + 0.5) * dx, y = y0 + (j + 0.5) * dx, z = z0 + (k + 0.5) * dx;
+    const s = i === 0 || j === 0 || k === 0 || i === nx - 1 || j === ny - 1 || tk.solid(x, y, z, dx);
+    if (s) flags[i + nx * (j + ny * k)] = 1; else fluid++;
+  }
+  const Rmax = Math.max(...spec.rotors.map(r => Math.abs(r.omega) * r.D / 2));   // m/s
+  const dt = TIP * dx / Rmax;
+  const nu = spec.mu / spec.rho, nuL = nu * dt / (dx * dx);
+  const toCell = p => [(p[0] - x0) / dx - 0.5, (p[1] - y0) / dx - 0.5, (p[2] - z0) / dx - 0.5];
+  const rotors = spec.rotors.slice(0, MAX_ROTORS).map(r => {
+    const a = norm(r.axis), ref = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], e1 = norm(cross(ref, a)), e2 = cross(a, e1);
+    const R = r.D / 2 / dx;
+    return { pos: toCell(r.pos), axis: a, e1, e2, R, W: r.W / dx, h: Math.max(r.t / 2 / dx, spec.hmin || 0.6), theta: r.theta * PI / 180, nb: r.nb,
+      hub: Math.max(r.dh / 2 / dx, 1.2), disc: (r.disc || 0) / dx, omega: r.omega * dt, shaft: (r.shaft || 0) / dx, rs: Math.max((r.rs || 0) / dx, 0.9), phase: r.phase || 0,
+      type: r.type === 'propeller' ? 1 : 0 };
+  });
+  const stepsPerRev = 2 * PI / Math.max(...rotors.map(r => Math.abs(r.omega)));
+  const idx = p => { const c = toCell(p).map(Math.round); return c[0] + nx * (c[1] + ny * c[2]); };
+  const nearestFluid = p => {
+    const c = toCell(p).map(Math.round);
+    for (let d = 0; d < 6; d++) for (let a = -d; a <= d; a++) for (let b = -d; b <= d; b++) for (let e = -d; e <= d; e++) {
+      const i = c[0] + a, j = c[1] + b, k = c[2] + e;
+      if (i > 0 && j > 0 && k > 0 && i < nx - 1 && j < ny - 1 && k < nz && !flags[i + nx * (j + ny * k)]) return i + nx * (j + ny * k);
+    }
+    return idx(p);
+  };
+  return { nx, ny, nz, n, dx, dt, x0, y0, z0, flags, fluid, rotors, stepsPerRev, tau0: 3 * nuL + 0.5, nuL,
+    uScale: dx / dt, powerScale: spec.rho * Math.pow(dx, 5) / Math.pow(dt, 3), probes: (spec.probes || []).map(nearestFluid), toCell };
+}
+const norm = v => { const m = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / m, v[1] / m, v[2] / m]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/* ---------------------------------------------------------------- sombreadores */
+const HEAD = `
+struct P { nx: u32, ny: u32, nz: u32, n: u32, tau0: f32, cs2: f32, nrot: u32, ramp: f32, dmol: f32, sct: f32, pad0: f32, pad1: f32 };
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> flags: array<u32>;
+`;
+const vecs = a => a.map(c => `vec3i(${c[0]},${c[1]},${c[2]})`).join(',');
+const TABLES = `
+const C = array<vec3i,19>(${vecs(C)});
+const Wt = array<f32,19>(${W.map(w => w.toPrecision(12)).join(',')});
+const OPP = array<u32,19>(${OPP.join(',')});
+const MIRZ = array<u32,19>(${MIRZ.join(',')});
+`;
+const COLLIDE = HEAD + TABLES + `
+struct Rotor { pos: vec3f, R: f32, axis: vec3f, W: f32, e1: vec3f, h: f32, e2: vec3f, theta: f32, nb: f32, hub: f32, disc: f32, omega: f32, shaft: f32, rs: f32, kind: f32, phase0: f32 };
+@group(0) @binding(2) var<storage, read> fin: array<f32>;
+@group(0) @binding(3) var<storage, read_write> fout: array<f32>;
+@group(0) @binding(4) var<storage, read_write> mom: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> nut: array<f32>;
+@group(0) @binding(6) var<storage, read> clock: u32;
+@group(0) @binding(7) var<storage, read> rotors: array<Rotor>;
+
+// fracción sólida del agitador en la celda (w) y, si es una pala, la normal de su cara (xyz)
+fn solidOf(r: Rotor, q: vec3f, ang: f32) -> vec4f {
+  var nor = vec3f(0.0);
+  let a = dot(q, r.axis);
+  let x = dot(q, r.e1); let y = dot(q, r.e2);
+  let rad = sqrt(x * x + y * y);
+  var sd = max(rad - r.hub, abs(a) - max(0.5 * r.W * sin(r.theta), 1.0));           // cubo
+  sd = min(sd, max(rad - r.rs, max(-a, a - r.shaft)));                              // eje
+  if (r.disc > 0.0) { sd = min(sd, max(rad - r.disc, abs(a) - r.h)); }              // disco (Rushton)
+  let c = cos(ang); let s = sin(ang);
+  let xr = c * x + s * y; let yr = -s * x + c * y;
+  let nb = u32(r.nb);
+  let dirw = select(-1.0, 1.0, r.omega >= 0.0);
+  let ct = cos(r.theta); let st = sin(r.theta) * dirw;
+  var rin = r.hub * 0.8;
+  if (r.disc > 0.0) { rin = 0.5 * r.R; }                                            // palas Rushton: desde D/4
+  for (var k = 0u; k < nb; k++) {
+    let beta = 6.2831853 * f32(k) / r.nb;
+    let sr = xr * cos(beta) + yr * sin(beta);
+    if (sr < 0.0) { continue; }
+    let tg = -xr * sin(beta) + yr * cos(beta);
+    let u = tg * ct + a * st;
+    let v = -tg * st + a * ct;
+    var half = 0.5 * r.W;
+    if (r.kind > 0.5) {                                                              // hélice: pala redondeada
+      let e = clamp((sr - 0.55 * r.R) / (0.47 * r.R), -1.0, 1.0);
+      half = half * sqrt(max(0.0, 1.0 - e * e));
+    }
+    let d = max(max(rin - sr, sr - r.R), max(abs(u) - half, abs(v) - r.h));
+    if (d < sd) {
+      sd = d;
+      let g = beta + ang;
+      nor = -st * (-sin(g) * r.e1 + cos(g) * r.e2) + ct * r.axis;
+    }
+  }
+  return vec4f(nor, clamp(0.5 - sd, 0.0, 1.0));
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let id = gid.x + gid.y * (65535u * 64u);
+  if (id >= p.n || flags[id] == 1u) { return; }
+  let nx = i32(p.nx); let ny = i32(p.ny); let nz = i32(p.nz);
+  let z = i32(id) / (nx * ny); let y = (i32(id) - z * nx * ny) / nx; let x = i32(id) - z * nx * ny - y * nx;
+  var f: array<f32,19>;
+  for (var i = 0u; i < 19u; i++) {
+    let c = C[i];
+    var s = vec3i(x, y, z) - c;
+    var dir = i;
+    if (s.z >= nz) { s.z = z; dir = MIRZ[i]; }                                       // superficie libre: reflexión especular
+    let j = u32(s.x + nx * (s.y + ny * s.z));
+    if (flags[j] == 1u) { f[i] = fin[OPP[i] * p.n + id]; } else { f[i] = fin[dir * p.n + j]; }
+  }
+  var rho = 0.0; var m = vec3f(0.0);
+  for (var i = 0u; i < 19u; i++) { rho += f[i]; m += f[i] * vec3f(C[i]); }
+  var u = m / rho;
+  var F = vec3f(0.0);
+  var power = 0.0;
+  let pos = vec3f(f32(x), f32(y), f32(z));
+  for (var k = 0u; k < p.nrot; k++) {
+    let r = rotors[k];
+    let q = pos - r.pos;
+    let reach = r.R + 2.0;
+    let along = dot(q, r.axis);
+    let perp = q - along * r.axis;
+    if (dot(perp, perp) > reach * reach || along < -reach || along > max(reach, r.shaft + 1.0)) { continue; }
+    let phase = fract(f32(clock) * r.omega * p.ramp / 6.2831853) * 6.2831853 + r.phase0;
+    let body = solidOf(r, q, phase);
+    let phi = body.w;
+    if (phi <= 0.0) { continue; }
+    let us = r.omega * p.ramp * cross(r.axis, q);
+    var dv = us - u;
+    // una pala fina sólo empuja perpendicular a su cara (la capa límite no se resuelve)
+    if (p.pad1 > 0.5 && r.theta < 1.4 && dot(body.xyz, body.xyz) > 0.5) { dv = dot(dv, body.xyz) * body.xyz; }
+    let Fk = p.pad0 * rho * phi * dv;
+    F += Fk;
+    power += dot(cross(q, Fk), r.axis) * r.omega * p.ramp;
+  }
+  u = u + 0.5 * F / rho;
+  // momento de no equilibrio
+  var xx = 0.0; var yy = 0.0; var zz = 0.0; var xy = 0.0; var xz = 0.0; var yz = 0.0;
+  for (var i = 0u; i < 19u; i++) {
+    let c = vec3f(C[i]); let v = f[i];
+    xx += v * c.x * c.x; yy += v * c.y * c.y; zz += v * c.z * c.z;
+    xy += v * c.x * c.y; xz += v * c.x * c.z; yz += v * c.y * c.z;
+  }
+  xx += -rho * (0.33333333 + u.x * u.x) + u.x * F.x;
+  yy += -rho * (0.33333333 + u.y * u.y) + u.y * F.y;
+  zz += -rho * (0.33333333 + u.z * u.z) + u.z * F.z;
+  xy += -rho * u.x * u.y + 0.5 * (u.x * F.y + u.y * F.x);
+  xz += -rho * u.x * u.z + 0.5 * (u.x * F.z + u.z * F.x);
+  yz += -rho * u.y * u.z + 0.5 * (u.y * F.z + u.z * F.y);
+  let tr = (xx + yy + zz) / 3.0;
+  let dx_ = xx - tr; let dy_ = yy - tr; let dz_ = zz - tr;
+  let mag = sqrt(dx_ * dx_ + dy_ * dy_ + dz_ * dz_ + 2.0 * (xy * xy + xz * xz + yz * yz));
+  let tau = 0.5 * (p.tau0 + sqrt(p.tau0 * p.tau0 + 25.455844 * p.cs2 * mag / rho));
+  let keep = 1.0 - 1.0 / tau;
+  let kf = 1.0 - 0.5 / tau;
+  let uu = dot(u, u);
+  for (var i = 0u; i < 19u; i++) {
+    let c = vec3f(C[i]); let w = Wt[i];
+    let cu = dot(c, u);
+    let feq = w * rho * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * uu);
+    // la parte isótropa (acústica) se amortigua por completo
+    let q2 = (c.x * c.x - 0.33333333) * dx_ + (c.y * c.y - 0.33333333) * dy_ + (c.z * c.z - 0.33333333) * dz_
+      + 2.0 * (c.x * c.y * xy + c.x * c.z * xz + c.y * c.z * yz);
+    let S = w * (3.0 * dot(c - u, F) + 9.0 * cu * dot(c, F));
+    // f - feq también tiene momento de primer orden (-F/2); sin él se aplicaría la mitad de la fuerza
+    fout[i * p.n + id] = feq + keep * w * (4.5 * q2 - 1.5 * dot(c, F)) + kf * S;
+  }
+  mom[id] = vec4f(u, mom[id].w + power);
+  nut[id] = (tau - p.tau0) / 3.0;
+}`;
+
+const SCALAR = HEAD + `
+@group(0) @binding(2) var<storage, read> sin_: array<f32>;
+@group(0) @binding(3) var<storage, read_write> sout: array<f32>;
+@group(0) @binding(4) var<storage, read> mom: array<vec4f>;
+@group(0) @binding(5) var<storage, read> nut: array<f32>;
+fn limiter(up: f32, c: f32, down: f32) -> f32 {           // valor en la cara, van Leer
+  let a = c - up; let b = down - c;
+  if (a * b <= 0.0) { return c; }
+  return c + a * b / (a + b);
+}
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let id = gid.x + gid.y * (65535u * 64u);
+  if (id >= p.n || flags[id] == 1u) { return; }
+  let nxy = i32(p.nx * p.ny);
+  let z = i32(id) / nxy;
+  let c = sin_[id];
+  let u = mom[id].xyz;
+  var sum = 0.0;
+  let off = array<i32,3>(1, i32(p.nx), nxy);
+  for (var ax = 0u; ax < 3u; ax++) {
+    for (var side = 0u; side < 2u; side++) {
+      let sg = select(-1, 1, side == 1u);
+      if (ax == 2u && sg == 1 && z == i32(p.nz) - 1) { continue; }            // superficie: sin flujo
+      let j = u32(i32(id) + sg * off[ax]);
+      if (flags[j] == 1u) { continue; }
+      let un = 0.5 * (u[ax] + mom[j].xyz[ax]) * f32(sg);                    // saliente
+      let cj = sin_[j];
+      var face: f32;
+      if (un >= 0.0) {
+        let b = u32(i32(id) - sg * off[ax]);
+        var cb = c; if (b < p.n && flags[b] == 0u) { cb = sin_[b]; }
+        face = limiter(cb, c, cj);
+      } else {
+        let bi = i32(j) + sg * off[ax];
+        var cb = cj; if (bi >= 0 && bi < i32(p.n) && flags[u32(bi)] == 0u) { cb = sin_[u32(bi)]; }
+        face = limiter(cb, cj, c);
+      }
+      let D = p.dmol + 0.5 * (nut[id] + nut[j]) / p.sct;
+      sum += un * face - min(D, 0.15) * (cj - c);
+    }
+  }
+  sout[id] = c - sum;
+}`;
+
+const CLOCK = `@group(0) @binding(0) var<storage, read_write> clock: u32;
+@compute @workgroup_size(1) fn main() { clock = clock + 1u; }`;
+
+// suma la potencia acumulada (y la deja en cero) y la velocidad de las celdas de fluido
+const POWER = HEAD + `
+@group(0) @binding(2) var<storage, read_write> mom: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> part: array<vec2f>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let lane = gid.x;
+  var s = vec2f(0.0);
+  for (var k = 0u; k < 256u; k++) {
+    let id = lane * 256u + k;
+    if (id >= p.n) { break; }
+    if (flags[id] == 0u) { s += vec2f(mom[id].w, length(mom[id].xyz)); }
+    mom[id].w = 0.0;
+  }
+  if (lane < arrayLength(&part)) { part[lane] = s; }
+}`;
+
+const MEAN = HEAD + `
+@group(0) @binding(2) var<storage, read> mom: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> mean: array<vec4f>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let id = gid.x + gid.y * (65535u * 64u);
+  if (id >= p.n) { return; }
+  let u = mom[id].xyz;
+  mean[id] += vec4f(u, length(u));
+}`;
+
+/* ---------------------------------------------------------------- motor */
+async function create(device, s) {
+  const N = s.n;
+  const B = GPUBufferUsage;
+  const mk = (size, usage) => device.createBuffer({ size: Math.max(16, Math.ceil(size / 4) * 4), usage });
+  const ST = B.STORAGE | B.COPY_DST | B.COPY_SRC;
+  const buf = {
+    p: mk(48, B.UNIFORM | B.COPY_DST), flags: mk(N * 4, ST), f0: mk(N * 19 * 4, ST), f1: mk(N * 19 * 4, ST), macro: mk(N * 16, ST), nut: mk(N * 4, ST),
+    s0: mk(N * 4, ST), s1: mk(N * 4, ST), clock: mk(4, ST), rotors: mk(MAX_ROTORS * ROTOR_FLOATS * 4, ST), part: mk(Math.ceil(N / 256) * 8, ST), mean: mk(N * 16, ST)
+  };
+  const pipe = async code => {
+    const module = device.createShaderModule({ code });
+    return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+  };
+  const [collide, scalar, clock, power, mean] = await Promise.all([COLLIDE, SCALAR, CLOCK, POWER, MEAN].map(pipe));
+  const bind = (pl, list) => device.createBindGroup({ layout: pl.getBindGroupLayout(0), entries: list.map(([binding, b]) => ({ binding, resource: { buffer: b } })) });
+  const bgCollide = [0, 1].map(k => bind(collide, [[0, buf.p], [1, buf.flags], [2, k ? buf.f1 : buf.f0], [3, k ? buf.f0 : buf.f1], [4, buf.macro], [5, buf.nut], [6, buf.clock], [7, buf.rotors]]));
+  const bgScalar = [0, 1].map(k => bind(scalar, [[0, buf.p], [1, buf.flags], [2, k ? buf.s1 : buf.s0], [3, k ? buf.s0 : buf.s1], [4, buf.macro], [5, buf.nut]]));
+  const bgClock = bind(clock, [[0, buf.clock]]);
+  const bgPower = bind(power, [[0, buf.p], [1, buf.flags], [2, buf.macro], [3, buf.part]]);
+  const bgMean = bind(mean, [[0, buf.p], [2, buf.macro], [3, buf.mean]]);
+
+  const q = device.queue;
+  const params = new ArrayBuffer(48), pu = new Uint32Array(params), pf = new Float32Array(params);
+  pu.set([s.nx, s.ny, s.nz, N], 0); pf[4] = s.tau0; pf[5] = 0.014; pu[6] = s.rotors.length; pf[7] = 1; pf[8] = 0; pf[9] = 0.7; pf[10] = (typeof s.gain === "number" ? s.gain : 1); pf[11] = s.normal === 0 ? 0 : 1;
+  const writeParams = () => q.writeBuffer(buf.p, 0, params);
+  writeParams();
+  q.writeBuffer(buf.flags, 0, s.flags);
+  const rot = new Float32Array(MAX_ROTORS * ROTOR_FLOATS);
+  s.rotors.forEach((r, i) => rot.set([...r.pos, r.R, ...r.axis, r.W, ...r.e1, r.h, ...r.e2, r.theta, r.nb, r.hub, r.disc, r.omega, r.shaft, r.rs, r.type, r.phase], i * ROTOR_FLOATS));
+  q.writeBuffer(buf.rotors, 0, rot);
+  {
+    const f = new Float32Array(N);
+    for (let i = 0; i < 19; i++) { f.fill(W[i]); q.writeBuffer(buf.f0, i * N * 4, f); q.writeBuffer(buf.f1, i * N * 4, f); }
+  }
+
+  let step = 0, mixing = false;
+  const groups = Math.ceil(N / 64);
+  const wide = Math.min(groups, 65535);
+  /* de a pocos pasos por envío: el sistema corta la placa si un solo envío tarda más de unos segundos */
+  function run(count) {
+    for (let done = 0; done < count; done += 4) submit(Math.min(4, count - done));
+  }
+  function submit(count) {
+    const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
+    for (let k = 0; k < count; k++) {
+      const odd = step & 1;
+      pass.setPipeline(collide); pass.setBindGroup(0, bgCollide[odd]); pass.dispatchWorkgroups(wide, Math.ceil(groups / wide));
+      if (mixing) { pass.setPipeline(scalar); pass.setBindGroup(0, bgScalar[odd]); pass.dispatchWorkgroups(wide, Math.ceil(groups / wide)); }
+      pass.setPipeline(clock); pass.setBindGroup(0, bgClock); pass.dispatchWorkgroups(1);
+      step++;
+    }
+    pass.end(); q.submit([enc.finish()]);
+  }
+  async function read(src, offset, size) {
+    const tmp = mk(size, B.COPY_DST | B.MAP_READ), enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(src, offset, tmp, 0, size); q.submit([enc.finish()]);
+    await tmp.mapAsync(GPUMapMode.READ);
+    const out = tmp.getMappedRange().slice(0); tmp.unmap(); tmp.destroy();
+    return new Float32Array(out);
+  }
+  function compute(pl, bg, n, m) {
+    const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
+    pass.setPipeline(pl); pass.setBindGroup(0, bg); pass.dispatchWorkgroups(n, m || 1); pass.end(); q.submit([enc.finish()]);
+  }
+  return {
+    get step() { return step; },
+    run,
+    done: () => q.onSubmittedWorkDone(),
+    setRamp(v) { pf[7] = v; writeParams(); },
+    /* potencia media de los pasos hechos desde la lectura anterior y velocidad media actual (unidades de red) */
+    async stats(steps) {
+      compute(power, bgPower, Math.ceil(N / 256 / 64));
+      const part = await read(buf.part, 0, Math.ceil(N / 256) * 8);
+      let P = 0, U = 0; for (let i = 0; i < part.length; i += 2) { P += part[i]; U += part[i + 1]; }
+      return { power: P / Math.max(1, steps), speed: U / s.fluid };
+    },
+    /* arranca desde un campo de velocidades dado (equilibrio): para pasar de la malla gruesa a la fina */
+    initVelocity(u) {
+      const f = new Float32Array(N);
+      for (let i = 0; i < 19; i++) {
+        const c = C[i], w = W[i];
+        for (let k = 0; k < N; k++) {
+          const ux = u[3 * k], uy = u[3 * k + 1], uz = u[3 * k + 2], cu = c[0] * ux + c[1] * uy + c[2] * uz;
+          f[k] = w * (1 + 3 * cu + 4.5 * cu * cu - 1.5 * (ux * ux + uy * uy + uz * uz));
+        }
+        q.writeBuffer(buf.f0, i * N * 4, f); q.writeBuffer(buf.f1, i * N * 4, f);
+      }
+    },
+    clearMean() { q.writeBuffer(buf.mean, 0, new Float32Array(N * 4)); },
+    addMean() { compute(mean, bgMean, wide, Math.ceil(groups / wide)); },
+    readMean: () => read(buf.mean, 0, N * 16),
+    readMacro: () => read(buf.macro, 0, N * 16),
+    startMixing(field) { q.writeBuffer(buf.s0, 0, field); q.writeBuffer(buf.s1, 0, field); mixing = true; },
+    readScalar: () => read(step & 1 ? buf.s1 : buf.s0, 0, N * 4),
+    async probes() {
+      const enc = device.createCommandEncoder(), tmp = mk(s.probes.length * 4, B.COPY_DST | B.MAP_READ), src = step & 1 ? buf.s1 : buf.s0;
+      s.probes.forEach((c, i) => enc.copyBufferToBuffer(src, c * 4, tmp, i * 4, 4));
+      q.submit([enc.finish()]); await tmp.mapAsync(GPUMapMode.READ);
+      const out = Array.from(new Float32Array(tmp.getMappedRange())); tmp.unmap(); tmp.destroy(); return out;
+    },
+    /* un corte: axis 'z' (nx × ny) o 'y' (nx × nz), de un búfer vec4 (macro o mean) */
+    async slice(which, axis, at) {
+      const src = which === 'mean' ? buf.mean : buf.macro, rows = axis === 'z' ? s.ny : s.nz, row = s.nx * 16;
+      const tmp = mk(rows * row, B.COPY_DST | B.MAP_READ), enc = device.createCommandEncoder();
+      for (let r = 0; r < rows; r++) {
+        const start = axis === 'z' ? s.nx * (r + s.ny * at) : s.nx * (at + s.ny * r);
+        enc.copyBufferToBuffer(src, start * 16, tmp, r * row, row);
+      }
+      q.submit([enc.finish()]); await tmp.mapAsync(GPUMapMode.READ);
+      const out = new Float32Array(tmp.getMappedRange().slice(0)); tmp.unmap(); tmp.destroy(); return out;
+    },
+    destroy() { Object.values(buf).forEach(b => b.destroy()); }
+  };
+}
+
+root.MixLbm = { setup, create, TIP, C, W, OPP, MIRZ };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---------- Una simulación completa: malla gruesa hasta el régimen, malla fina, promedio e imágenes ---------- */
+(function (root) {
+'use strict';
+const L = root.MixLbm, PI = Math.PI;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const es = (v, d) => v == null || !isFinite(v) ? '—' : Number(v.toFixed(d === undefined ? 2 : d)).toLocaleString('es-AR', { maximumFractionDigits: 6 });
+const sig = (v, n) => v == null || !isFinite(v) ? '—' : Number(v.toPrecision(n || 3)).toLocaleString('es-AR', { maximumFractionDigits: 6 });
+
+/* ---- ejes propios de un agitador de pared ----
+ * azimut: posición en la pared (grados, antihorario visto desde arriba).
+ * x: tangente a la pared, horizontal (a la derecha mirando desde la pared hacia adentro); y: perpendicular a la pared, hacia adentro; z: hacia arriba. */
+function unitAxes(azimut) {
+  const a = azimut * PI / 180;
+  return { x: [-Math.sin(a), Math.cos(a), 0], y: [-Math.cos(a), -Math.sin(a), 0], z: [0, 0, 1] };
+}
+/* posición y ángulos de cada agitador: comunes a todos, o uno por uno */
+function sideUnits(side) {
+  return Array.from({ length: Math.round(side.n) }, (x, u) => {
+    const base = { azimut: side.azimut + 360 * u / Math.round(side.n), ah: side.ah, av: side.av };
+    return side.same === false && side.units && side.units[u] ? Object.assign(base, side.units[u]) : base;
+  });
+}
+
+/* ---- geometría física a partir de la configuración de la app ---- */
+/* geom: resultado de M.tankGeom(cfg.tank). side: null (agitador central) o los datos de las hélices laterales. */
+function describe(cfg, geom, side) {
+  const tk = cfg.tank, b = cfg.baffles, rect = geom.shape === 'rect', H = Math.min(tk.H, tk.Ht);
+  const Lx = rect ? tk.L : tk.T, Ly = rect ? tk.W : tk.T, T = geom.Teq, semi = geom.Rb;
+  const rotors = [];
+  let plane = side ? sideUnits(side)[0].azimut * PI / 180 : 0;
+  if (!side) {
+    const im = cfg.imp, rush = im.type === 'rushton', theta = im.type === 'pbt' ? im.theta : 90, dir = im.dir === 'up' ? -1 : 1;
+    const hz = im.W * Math.sin(theta * PI / 180);
+    for (let k = 0; k < im.nImp; k++) {
+      const z = im.C + k * (im.nImp > 1 ? im.spacing : 0);
+      rotors.push({ pos: [0, 0, z], axis: [0, 0, 1], type: 'turbine', D: im.D, W: im.W, t: im.t, theta, nb: im.nb, dh: im.dh,
+        disc: rush ? 0.375 * im.D : 0, omega: dir * 2 * PI * im.rpm / 60, shaft: k === im.nImp - 1 ? Math.max(0, H - z) + hz : im.spacing,
+        rs: 0.025 * im.D, phase: 0 });
+    }
+  } else {
+    const n = Math.round(side.n), props = Math.round(side.props);
+    const R = rect ? semi : T / 2;
+    sideUnits(side).forEach(un => {
+      const e = unitAxes(un.azimut);
+      const ch = Math.cos(un.ah * PI / 180), sh = Math.sin(un.ah * PI / 180), cv = Math.cos(un.av * PI / 180), sv = Math.sin(un.av * PI / 180);
+      const jet = [0, 1, 2].map(c => cv * (ch * e.y[c] + sh * e.x[c]) + sv * e.z[c]);       // hacia donde empuja
+      const first = [-e.y[0] * (R - side.wallDist), -e.y[1] * (R - side.wallDist), side.z];
+      for (let k = 0; k < props; k++) {
+        const pos = [0, 1, 2].map(c => first[c] + jet[c] * k * side.gap);
+        rotors.push({ pos, axis: jet.map(v => -v), type: 'propeller', D: side.D, W: side.W, t: side.D / 100, theta: side.theta, nb: side.nb,
+          dh: 0.12 * side.D, disc: 0, omega: 2 * PI * side.rpm / 60, shaft: side.gap * Math.max(1, props - 1 - k) + 0.3 * side.D, rs: 0.03 * side.D, phase: k * PI / 2 });
+      }
+    });
+  }
+  const baffles = [];
+  if (!side && b.on && b.n >= 1) {
+    for (let k = 0; k < b.n; k++) baffles.push((k + 0.5) * 2 * PI / b.n);
+  }
+  const solid = (x, y, z, dx) => {
+    if (z < 0) return true;
+    if (rect) { if (Math.abs(x) > tk.L / 2 || Math.abs(y) > tk.W / 2) return true; }
+    else if (Math.hypot(x, y) > geom.rAt(z)) return true;
+    for (const g of baffles) {
+      const s = x * Math.cos(g) + y * Math.sin(g), t = -x * Math.sin(g) + y * Math.cos(g);
+      if (s <= 0 || Math.abs(t) > Math.max(0.75 * dx, T / 200)) continue;
+      const wall = rect ? Math.min(tk.L / 2 / Math.max(Math.abs(Math.cos(g)), 1e-6), tk.W / 2 / Math.max(Math.abs(Math.sin(g)), 1e-6)) : geom.rAt(z);
+      if (z >= b.bd && z <= b.bd + b.len && s > wall - b.gap - b.w) return true;
+    }
+    return false;
+  };
+  const Rx = Lx / 2, Ry = Ly / 2;
+  const probes = [[0.3, 0.12, 0.4], [0.8, 0.12, 2.0], [0.5, 0.35, 3.6], [0.8, 0.5, 5.2], [0.3, 0.65, 1.2], [0.8, 0.88, 4.4], [0.5, 0.88, 2.8], [0.65, 0.25, 4.9]]
+    .map(([fr, fz, az]) => { const x = fr * Rx * Math.cos(az), y = fr * Ry * Math.sin(az), zb = rect ? 0 : geom.bottomZ(Math.hypot(x, y)); return [x, y, zb + fz * (H - zb)]; });
+  const tip = Math.max(...rotors.map(r => Math.abs(r.omega) * r.D / 2));
+  const D = rotors[0].D, rps = Math.abs(rotors[0].omega) / (2 * PI);
+  return { units: side ? sideUnits(side) : [], side: !!side, rect, T, H, Lx, Ly, semi, solid, rotors, probes, tip, D, rps, plane, baffles, rho: cfg.fluid.rho, mu: cfg.fluid.mu,
+    Re: cfg.fluid.rho * rps * D * D / cfg.fluid.mu, inject: { pos: [0.6 * semi * Math.cos(plane), 0.6 * semi * Math.sin(plane), H - Math.min(0.1 * T, 0.2 * H)], r: Math.min(0.08 * T, 0.18 * H) },
+    geom };
+}
+/* motivos por los que no se puede simular (vacío = se puede) */
+function check(cfg, geom, side) {
+  const no = [], tk = cfg.tank, H = Math.min(tk.H, tk.Ht), T = geom.Teq, r = (v, a, z, t) => { if (!(v >= a && v <= z)) no.push(t); };
+  r(T, 0.1, 80, 'Diámetro del tanque entre 0,1 y 80 m.');
+  r(H / T, 0.12, 4, 'Nivel de líquido entre 0,12 y 4 veces el diámetro.');
+  r(cfg.fluid.rho, 300, 3000, 'Densidad entre 300 y 3000 kg/m³.');
+  r(cfg.fluid.mu, 1e-4, 200, 'Viscosidad entre 0,0001 y 200 Pa·s.');
+  if (!side) {
+    const im = cfg.imp;
+    if (!['rushton', 'pbt', 'paddle'].includes(im.type)) no.push('Agitador central: sólo Rushton, palas inclinadas y paleta.');
+    r(im.D / T, 0.12, 0.85, 'Diámetro del agitador entre 0,12 y 0,85 veces el del tanque.');
+    r(im.rpm, 0.5, 3000, 'Velocidad entre 0,5 y 3000 rpm.'); r(im.nb, 1, 8, 'Entre 1 y 8 palas.'); r(im.nImp, 1, 4, 'Hasta 4 impulsores.');
+    r(im.W / im.D, 0.03, 0.6, 'Ancho de pala entre 0,03 y 0,6 veces D.');
+    if (im.D / 2 > geom.Rb - 0.01 * T) no.push('El agitador no entra en el tanque.');
+    if (!(im.C > 0 && im.C + (im.nImp - 1) * im.spacing < H)) no.push('El agitador tiene que estar dentro del líquido.');
+  } else {
+    r(side.n, 1, 4, 'Entre 1 y 4 agitadores.'); r(side.props, 1, 2, 'Una o dos hélices por eje.');
+    if (side.n * side.props > 8) no.push('Hasta 8 hélices en total.');
+    r(side.D / T, 0.04, 0.6, 'Diámetro de hélice entre 0,04 y 0,6 veces el del tanque.');
+    r(side.nb, 1, 6, 'Entre 1 y 6 palas.'); r(side.W / side.D, 0.04, 0.4, 'Ancho de pala entre 0,04 y 0,4 veces D.');
+    r(side.theta, 8, 60, 'Ángulo de pala entre 8 y 60°.'); r(side.rpm, 0.5, 2000, 'Velocidad entre 0,5 y 2000 rpm.');
+    for (const u of sideUnits(side)) if (!(Math.abs(u.ah) <= 80 && Math.abs(u.av) <= 75)) { no.push('Ángulos: horizontal entre −80 y 80°, vertical entre −75 y 75°.'); break; }
+    if (!no.length) {
+      const d = describe(cfg, geom, side);
+      if (d.rotors.some(q => q.pos[2] < 0.1 * q.D || q.pos[2] > H - 0.1 * q.D || Math.hypot(q.pos[0], q.pos[1]) > geom.Rb - 0.05 * q.D))
+        no.push('Alguna hélice queda fuera del líquido, contra el fondo o contra la pared: revise altura, separación, distancia a la pared e inclinación.');
+    }
+  }
+  if (!no.length) {
+    const d = describe(cfg, geom, side);
+    if (cellsFor(d, minN(d)) > 9e6) no.push('El agitador es demasiado chico respecto del tanque para este cálculo (haría falta una malla de más de 9 millones de celdas).');
+  }
+  return no;
+}
+
+/* ---- elección de la malla ---- */
+const cellsFor = (d, N) => { const dx = d.T / N; return Math.round(d.Lx / dx + 2) * Math.round(d.Ly / dx + 2) * Math.max(4, Math.round(d.H / dx) + 1); };
+const spr = (d, N) => 2 * PI / (L.TIP * 2 / (d.D / (d.T / N)));                 // pasos por vuelta
+/* con menos celdas por diámetro el chorro sale mal (con 8 sale al revés); con 12 ya es correcto */
+const MIN_D = 14;
+const minN = d => Math.ceil(MIN_D * d.T / d.D / 8) * 8;
+function plan(d, speed, budgetS, maxCells, mixing) {
+  const rc = d.side ? 220 : 24, rf = d.side ? 60 : 16, rm = mixing ? (d.side ? 80 : 45) : 0;
+  const lo = Math.max(d.side ? 96 : 56, minN(d)), hi = Math.max(d.side ? 320 : 256, lo);
+  // la malla gruesa sólo sirve si el agitador sigue bien resuelto en ella
+  const coarseOf = N => { const c = Math.max(Math.round(N / 2), minN(d)); return c < 0.8 * N ? c : 0; };
+  const cost = N => { const c = coarseOf(N), fine = cellsFor(d, N) * spr(d, N); return ((c ? cellsFor(d, c) * spr(d, c) * rc + fine * rf : fine * (rc + rf)) + fine * rm * 1.3) / speed; };
+  let N = lo;
+  for (let n = lo; n <= hi; n += 8) if (cellsFor(d, n) <= maxCells && cost(n) <= budgetS) N = n;
+  return { N, seconds: cost(N), coarse: coarseOf(N), rc, rf, fits: cellsFor(d, N) <= maxCells };
+}
+const lbmSpec = (d, N) => ({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / N, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes, hmin: 0.55 });
+/* velocidad de la malla gruesa interpolada a la fina */
+function refine(a, u, b) {
+  const out = new Float32Array(b.n * 3);
+  const at = (i, from, to) => (from + (i + 0.5) * b.dx - to) / a.dx - 0.5;
+  for (let k = 0; k < b.nz; k++) {
+    const fz = clamp((b.z0 + (k + 0.5) * b.dx - a.z0) / a.dx - 0.5, 0, a.nz - 1.001), z = fz | 0, tz = fz - z;
+    for (let j = 0; j < b.ny; j++) {
+      const fy = clamp(at(j, b.y0, a.y0), 0, a.ny - 1.001), y = fy | 0, ty = fy - y;
+      for (let i = 0; i < b.nx; i++) {
+        const id = i + b.nx * (j + b.ny * k);
+        if (b.flags[id]) continue;
+        const fx = clamp(at(i, b.x0, a.x0), 0, a.nx - 1.001), x = fx | 0, tx = fx - x;
+        for (let c = 0; c < 8; c++) {
+          const w = (c & 1 ? tx : 1 - tx) * (c & 2 ? ty : 1 - ty) * (c & 4 ? tz : 1 - tz);
+          const q = (x + (c & 1)) + a.nx * ((y + ((c >> 1) & 1)) + a.ny * (z + ((c >> 2) & 1)));
+          // la velocidad de red no cambia al refinar (dx y dt se reducen juntos)
+          out[3 * id] += w * u[4 * q]; out[3 * id + 1] += w * u[4 * q + 1]; out[3 * id + 2] += w * u[4 * q + 2];
+        }
+      }
+    }
+  }
+  return out;
+}
+
+class Stopped extends Error { constructor() { super('detenido'); this.stopped = true; } }
+
+/* Avanza hasta que la velocidad media deje de cambiar. Devuelve {estable, vueltas, potencia} */
+async function develop(solver, s, ctx, opt) {
+  const rev = s.stepsPerRev, block = Math.max(1, Math.round(opt.block * rev));
+  const means = [], start = solver.step, t0 = performance.now();
+  let stable = false, power = 0, chunk = Math.min(8, Math.max(1, Math.round(rev / 24)));      // empieza corto y se ajusta a la placa
+  for (;;) {
+    let done = 0, U = 0, P = 0, n = 0;
+    while (done < block) {
+      if (ctx.stop()) throw new Stopped();
+      const steps = Math.min(chunk, block - done), t = performance.now();
+      if (opt.ramp) solver.setRamp(Math.min(1, (solver.step - start + steps) / rev));
+      solver.run(steps);
+      const st = await solver.stats(steps);
+      done += steps; U += st.speed * steps; P += st.power * steps; n += steps;
+      if (!isFinite(st.speed)) throw new Error('El cálculo se volvió inestable.');
+      // tandas de ~0,4 s para que la página responda
+      const dt = (performance.now() - t) / 1000;
+      chunk = clamp(Math.round(chunk * clamp(0.4 / Math.max(dt, 0.02), 0.5, 2)), 1, Math.max(1, Math.round(rev / 8)));
+      await ctx.tick(solver, s, st, (solver.step - start) / rev);
+    }
+    means.push(U / n); power = P / n;
+    const revs = (solver.step - start) / rev, k = means.length;
+    const ch = k > 2 ? Math.max(Math.abs(means[k - 1] - means[k - 2]), Math.abs(means[k - 2] - means[k - 3])) / means[k - 1] : 1;
+    if (revs >= opt.min && ch < opt.tol) { stable = true; break; }
+    if (revs >= opt.max || (performance.now() - t0) / 1000 > opt.seconds && revs >= opt.min) break;
+  }
+  return { stable, revs: (solver.step - start) / rev, power };
+}
+
+async function run(device, d, opts, ui) {
+  const lim = device.limits, maxCells = Math.min(opts.maxCells || 9e6, Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 80));
+  const t0 = performance.now(), ctx = { stop: ui.stop || (() => false), tick: async () => {} };
+  const stage = (name, pct) => ui.stage && ui.stage(name, pct);
+  let solver = null;
+  const make = async N => { const s = L.setup(lbmSpec(d, N)); solver = await L.create(device, s); return s; };
+  try {
+    // 1) velocidad de la placa
+    stage('Midiendo la placa de video', 1);
+    const Nb = d.side ? 96 : 56;
+    let s = await make(Nb);
+    solver.run(4); await solver.done();
+    let t = performance.now(); solver.run(24); await solver.stats(24);
+    const speed = opts.speed || Math.max(1e5, s.n * 24 / ((performance.now() - t) / 1000));
+    solver.destroy();
+    const pl = opts.N ? { N: opts.N, coarse: opts.coarse ?? Math.round(opts.N / 2), rc: d.side ? 220 : 24, rf: d.side ? 60 : 16, seconds: null, fits: true } : plan(d, speed, opts.budget, maxCells, opts.mixing);
+    if (!pl.fits) throw new Error('El agitador es muy chico respecto del tanque para calcularlo en esta placa (haría falta una malla más grande de la que entra en su memoria).');
+    ui.plan && ui.plan(pl, speed, cellsFor(d, pl.N));
+    let lastDraw = 0;
+    ctx.tick = async (sv, set, st, revs) => {
+      if (ui.live && performance.now() - lastDraw > 2500) { lastDraw = performance.now(); await ui.live(await liveFrame(d, sv, set), revs); }
+    };
+    // 2) malla gruesa hasta el régimen (si el agitador admite una gruesa)
+    const devel = { ramp: true, block: d.side ? 8 : 3, min: opts.minCoarse ?? (d.side ? 80 : 12), max: opts.maxCoarse ?? pl.rc * 2.5, tol: d.side ? 0.008 : 0.015, seconds: (opts.budget || 600) * 0.35 };
+    let coarse = { stable: false, revs: 0 }, fine;
+    if (pl.coarse) {
+      stage('Desarrollando el flujo (malla gruesa)', 3);
+      s = await make(pl.coarse);
+      coarse = await develop(solver, s, ctx, devel);
+      const uc = await solver.readMacro(), sc = s;
+      solver.destroy();
+      // 3) malla fina
+      stage('Afinando (malla fina)', 35);
+      s = await make(pl.N);
+      solver.initVelocity(refine(sc, uc, s));
+      fine = await develop(solver, s, ctx, { block: d.side ? 5 : 2, min: opts.minFine ?? (d.side ? 25 : 8), max: opts.maxFine ?? pl.rf * 2, tol: 0.012, seconds: (opts.budget || 600) * 0.3 });
+    } else {
+      stage('Desarrollando el flujo', 3);
+      s = await make(pl.N);
+      fine = await develop(solver, s, ctx, Object.assign(devel, { seconds: (opts.budget || 600) * 0.65 }));
+    }
+    // 4) promedio en régimen
+    stage('Promediando el régimen continuo', 70);
+    const rev = s.stepsPerRev, nAvg = opts.avg ?? (d.side ? 16 : 8), every = Math.max(1, Math.round(rev / 23)), total = Math.round(nAvg * rev);
+    solver.clearMean(); await solver.stats(1);
+    let count = 0, P = 0, since = 0, done = 0, lastYield = performance.now();
+    while (done < total) {
+      if (ctx.stop()) throw new Stopped();
+      solver.run(every); done += every; since += every; solver.addMean(); count++;
+      if (performance.now() - lastYield > 350 || done >= total) {
+        const st = await solver.stats(since); P += st.power * since; since = 0; lastYield = performance.now();
+        stage('Promediando el régimen continuo', 70 + 18 * done / total);
+        await ctx.tick(solver, s, st, coarse.revs + fine.revs + done / rev);
+      }
+    }
+    const meanBuf = await solver.readMean();
+    const U = new Float32Array(s.n * 4);
+    for (let i = 0; i < U.length; i++) U[i] = meanBuf[i] / count * s.uScale;    // m/s; la 4ª componente es el módulo medio
+    // 5) ensayo de mezcla opcional
+    let mix = null;
+    if (opts.mixing) { stage('Ensayo de mezcla con tinta', 89); mix = await mixTest(d, solver, s, ctx, opts); }
+    const power = P / done * s.powerScale;
+    stage('Armando el informe', 97);
+    const out = results(d, s, U, power, mix, { speed, coarse, fine, avgRevs: nAvg, minutos: (performance.now() - t0) / 60000 });
+    solver.destroy(); solver = null;
+    return out;
+  } finally { if (solver) solver.destroy(); }
+}
+
+async function mixTest(d, solver, s, ctx, opts) {
+  const field = new Float32Array(s.n), c = d.inject;
+  let mass = 0;
+  for (let k = 0; k < s.nz; k++) for (let j = 0; j < s.ny; j++) for (let i = 0; i < s.nx; i++) {
+    const id = i + s.nx * (j + s.ny * k);
+    if (s.flags[id]) continue;
+    if (Math.hypot(s.x0 + (i + 0.5) * s.dx - c.pos[0], s.y0 + (j + 0.5) * s.dx - c.pos[1], s.z0 + (k + 0.5) * s.dx - c.pos[2]) < Math.max(c.r, 1.5 * s.dx)) { field[id] = 1; mass++; }
+  }
+  if (!mass) return null;
+  const final = mass / s.fluid;
+  for (let i = 0; i < s.n; i++) field[i] /= final;                  // 1 = mezcla uniforme
+  solver.startMixing(field);
+  const rev = s.stepsPerRev, every = Math.max(1, Math.round(rev / 12)), curve = [], snaps = [], t0 = performance.now();
+  const max = (opts.maxMix ?? (d.side ? 250 : 120)) * rev;
+  let done = 0, lastOut = 0, nextSnap = d.side ? 8 * rev : 3 * rev;
+  while (done < max) {
+    if (ctx.stop()) throw new Stopped();
+    solver.run(every); done += every;
+    const v = await solver.probes(), time = done * s.dt;
+    curve.push([time, ...v]);
+    if (v.some(x => Math.abs(x - 1) > 0.05)) lastOut = done;
+    if (done >= nextSnap && snaps.length < 4) { const sc = await solver.readScalar(); snaps.push({ time, plane: verticalPlane(s, sc, 1, d.plane) }); nextSnap *= 2; }
+    if (curve.length % 12 === 0) await ctx.tick(solver, s, null, done / rev);
+    if (done - lastOut > Math.max(8 * rev, 0.3 * done) && done > 10 * rev) break;
+  }
+  const reached = curve.length && curve[curve.length - 1].slice(1).every(x => Math.abs(x - 1) <= 0.05);
+  return { t95: reached ? lastOut * s.dt : null, tiempo: done * s.dt, curve, snaps };
+}
+
+/* ---- cortes ---- */
+/* plano vertical por el eje en el azimut a. Con 4 componentes devuelve (radial, transversal, vertical, módulo medio) */
+function verticalPlane(s, field, comps, a) {
+  const c = Math.cos(a || 0), sn = Math.sin(a || 0);
+  const half = Math.min(s.nx * s.dx / 2 / Math.max(Math.abs(c), 1e-9), s.ny * s.dx / 2 / Math.max(Math.abs(sn), 1e-9));
+  const w = Math.round(2 * half / s.dx), h = s.nz, out = new Float32Array(w * h * comps), solid = new Uint8Array(w * h);
+  for (let i = 0; i < w; i++) {
+    const r = (i + 0.5 - w / 2) * s.dx;
+    const ii = clamp(Math.floor((r * c - s.x0) / s.dx + 1e-6), 0, s.nx - 1), jj = clamp(Math.floor((r * sn - s.y0) / s.dx + 1e-6), 0, s.ny - 1);
+    for (let k = 0; k < h; k++) {
+      const id = ii + s.nx * (jj + s.ny * k), o = comps * (i + w * k);
+      solid[i + w * k] = s.flags[id];
+      for (let q = 0; q < comps; q++) out[o + q] = field[comps * id + q];
+      if (comps === 4) { const u = field[4 * id], v = field[4 * id + 1]; out[o] = u * c + v * sn; out[o + 1] = v * c - u * sn; }
+    }
+  }
+  return { w, h, comps, data: out, solid };
+}
+function horizontalPlane(s, U, z) {
+  const k = clamp(Math.round((z - s.z0) / s.dx - 0.5), 1, s.nz - 1), w = s.nx, h = s.ny;
+  const data = U.slice(4 * w * h * k, 4 * w * h * (k + 1)), solid = s.flags.slice(w * h * k, w * h * (k + 1));
+  return { w, h, comps: 4, data, solid };
+}
+async function liveFrame(d, solver, s) {
+  const zr = d.rotors[0].pos[2], k = clamp(Math.round((zr - s.z0) / s.dx - 0.5), 1, s.nz - 1);
+  const h = await solver.slice('mom', 'z', k), v = await solver.slice('mom', 'y', Math.floor(s.ny / 2));
+  const scale = a => { for (let i = 0; i < a.length; i++) a[i] *= s.uScale; return a; };
+  return {
+    z: s.z0 + (k + 0.5) * s.dx, vmax: niceMax(d.side ? 0.12 * d.tip : 0.4 * d.tip),
+    top: { w: s.nx, h: s.ny, comps: 4, data: scale(h), solid: s.flags.slice(s.nx * s.ny * k, s.nx * s.ny * (k + 1)) },
+    side: { w: s.nx, h: s.nz, comps: 4, data: scale(v), solid: verticalPlane(s, s.flags, 1, 0).solid }
+  };
+}
+const niceMax = v => { const p = Math.pow(10, Math.floor(Math.log10(v || 1))), m = v / p; return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 6 ? 6 : m <= 8 ? 8 : 10) * p; };
+
+/* ---- dibujo ---- */
+const RAMP = [[0, 0, 190], [0, 90, 255], [0, 210, 255], [0, 230, 150], [40, 220, 0], [190, 235, 0], [255, 230, 0], [255, 140, 0], [235, 0, 0]];
+function color(t) {
+  const x = clamp(t, 0, 1) * (RAMP.length - 1), i = Math.min(RAMP.length - 2, x | 0), f = x - i;
+  return [0, 1, 2].map(c => RAMP[i][c] + (RAMP[i + 1][c] - RAMP[i][c]) * f);
+}
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); return [c, g]; }
+const png = c => c.toDataURL('image/png');
+function title(g, text, w) { g.fillStyle = '#111'; g.font = 'bold 19px sans-serif'; g.textAlign = 'center'; g.fillText(text, w / 2, 26); g.textAlign = 'left'; }
+function colorbar(g, x, y, h, vmax, unit) {
+  for (let i = 0; i < h; i++) { g.fillStyle = 'rgb(' + color(1 - i / h).join(',') + ')'; g.fillRect(x, y + i, 18, 1.5); }
+  g.fillStyle = '#111'; g.font = '13px sans-serif';
+  for (let k = 0; k <= 10; k++) g.fillText(sig(vmax * (1 - k / 10), 2), x + 24, y + h * k / 10 + 4);
+  g.fillText(unit, x, y + h + 22);
+}
+/* mapa suave de un corte: valor = módulo (ux,uy,uz) o el campo escalar */
+function heat(plane, vmax, flipY, threshold) {
+  const { w, h, comps, data, solid } = plane, small = document.createElement('canvas'); small.width = w; small.height = h;
+  const g = small.getContext('2d'), img = g.createImageData(w, h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const id = i + w * j, o = 4 * (i + w * (flipY ? h - 1 - j : j));
+    let v = comps === 1 ? data[id] : Math.hypot(data[comps * id], data[comps * id + 1], data[comps * id + 2]);
+    if (solid[id]) v = NaN;
+    const c = !isFinite(v) ? [255, 255, 255] : threshold != null ? (v < threshold ? [251, 146, 60] : [214, 228, 240]) : color(v / vmax);
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return small;
+}
+function arrows(g, plane, ax, ay, x0, y0, sc, flipY, vmax) {
+  const { w, h, comps, data, solid } = plane, step = Math.max(1, Math.round(w / 34)), len = step * sc * 1.1;
+  g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 1;
+  for (let j = step >> 1; j < h; j += step) for (let i = step >> 1; i < w; i += step) {
+    const id = i + w * j;
+    if (solid[id]) continue;
+    const u = data[comps * id + ax], v = data[comps * id + ay], m = Math.hypot(u, v);
+    if (!(m > 0.02 * vmax)) continue;
+    const L2 = len * Math.min(1, 0.35 + 0.65 * m / vmax), dx = u / m * L2, dy = -v / m * L2 * (flipY ? 1 : -1);
+    const x = x0 + (i + 0.5) * sc - dx / 2, y = y0 + ((flipY ? h - 1 - j : j) + 0.5) * sc - dy / 2, ex = x + dx, ey = y + dy, a = Math.atan2(dy, dx);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey);
+    g.lineTo(ex - 3.5 * Math.cos(a - 0.5), ey - 3.5 * Math.sin(a - 0.5)); g.moveTo(ex, ey); g.lineTo(ex - 3.5 * Math.cos(a + 0.5), ey - 3.5 * Math.sin(a + 0.5)); g.stroke();
+  }
+}
+/* corte listo para el informe. Horizontal: y hacia arriba; vertical: z hacia arriba */
+function sliceImage(plane, opt) {
+  const sc = Math.max(1, Math.min(760 / plane.w, 640 / plane.h)), W = Math.round(plane.w * sc), H = Math.round(plane.h * sc);
+  const [c, g] = canvas(Math.max(W + 130, 620), Math.max(H + 60, opt.bare ? 0 : 340));
+  title(g, opt.title, c.width);
+  const x0 = Math.max(10, (c.width - 110 - W) / 2), y0 = 40;
+  g.imageSmoothingEnabled = true; g.drawImage(heat(plane, opt.vmax, true, opt.threshold), x0, y0, W, H);
+  if (opt.arrows) arrows(g, plane, 0, opt.arrows === 'z' ? 2 : 1, x0, y0, sc, true, opt.vmax);
+  if (opt.threshold == null) colorbar(g, c.width - 90, y0 + 6, Math.min(Math.max(H - 34, 260), 420), opt.vmax, opt.unit || 'm/s');
+  return png(c);
+}
+/* plano de ubicación: planta y vista lateral con los agitadores */
+function layoutImage(d) {
+  const [c, g] = canvas(900, 460);
+  title(g, 'Tanque y agitadores', 900);
+  const k = Math.min(360 / d.Lx, 360 / d.Ly), cx = 225, cy = 250;
+  g.strokeStyle = '#111'; g.lineWidth = 1.5;
+  if (d.rect) g.strokeRect(cx - d.Lx * k / 2, cy - d.Ly * k / 2, d.Lx * k, d.Ly * k); else { g.beginPath(); g.arc(cx, cy, d.T / 2 * k, 0, 2 * PI); g.stroke(); }
+  for (const a of d.baffles) { g.lineWidth = 4; g.beginPath(); const R = d.rect ? d.semi : d.T / 2; g.moveTo(cx + (R - 0.085 * d.T) * Math.cos(a) * k, cy - (R - 0.085 * d.T) * Math.sin(a) * k); g.lineTo(cx + R * Math.cos(a) * k, cy - R * Math.sin(a) * k); g.stroke(); }
+  g.lineWidth = 2; g.strokeStyle = '#0a58ca';
+  const s = Math.min(380 / d.Lx, 300 / d.H), sx = 680, sy = 400;
+  // la vista lateral se toma en el plano vertical del primer agitador
+  const a0 = d.side ? Math.atan2(d.rotors[0].pos[1], d.rotors[0].pos[0]) : 0, lat = v => -(v[0] * Math.cos(a0) + v[1] * Math.sin(a0));
+  for (const r of d.rotors) {
+    const x = cx + r.pos[0] * k, y = cy - r.pos[1] * k, R = r.D / 2 * k;
+    if (d.side) {
+      const jx = -r.axis[0], jy = -r.axis[1], m = Math.hypot(jx, jy) || 1;
+      g.beginPath(); g.moveTo(x + jy / m * R, y + jx / m * R); g.lineTo(x - jy / m * R, y - jx / m * R); g.moveTo(x, y); g.lineTo(x - jx * k * r.D, y + jy * k * r.D); g.stroke();      // el eje, hacia la pared
+    } else { g.beginPath(); g.arc(x, y, R, 0, 2 * PI); g.stroke(); }
+    const zx = sx + lat(r.pos) * s, zy = sy - r.pos[2] * s;
+    const nx = -r.axis[2], nz = lat(r.axis), m = Math.hypot(nx, nz) || 1;
+    g.beginPath(); g.moveTo(zx - nx / m * r.D / 2 * s, zy + nz / m * r.D / 2 * s); g.lineTo(zx + nx / m * r.D / 2 * s, zy - nz / m * r.D / 2 * s);
+    g.moveTo(zx, zy); g.lineTo(zx + lat(r.axis) * r.D * 0.8 * s, zy - r.axis[2] * r.D * 0.8 * s); g.stroke();
+    if (d.side) {                                                    // hacia dónde empuja el líquido (opuesto a axis)
+      const jet = (px, py, dx, dy) => {
+        const len = Math.hypot(dx, dy); if (len < 2) return;
+        const a = Math.atan2(dy, dx), ex = px + dx, ey = py + dy;
+        g.save(); g.strokeStyle = '#dc2626'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(px, py); g.lineTo(ex, ey);
+        g.moveTo(ex - 8 * Math.cos(a - 0.45), ey - 8 * Math.sin(a - 0.45)); g.lineTo(ex, ey); g.lineTo(ex - 8 * Math.cos(a + 0.45), ey - 8 * Math.sin(a + 0.45)); g.stroke(); g.restore();
+      };
+      jet(x, y, -r.axis[0] * 42, r.axis[1] * 42);
+      jet(zx, zy, -lat(r.axis) * 42, r.axis[2] * 42);
+    }
+  }
+  if (d.side) d.units.forEach((u, n) => {                        // ejes x (tangente) e y (hacia adentro) de cada uno
+    const e = unitAxes(u.azimut), R = d.rect ? d.semi : d.T / 2, px = cx - e.y[0] * R * k, py = cy + e.y[1] * R * k;
+    [['x', e.x, '#dc2626'], ['y', e.y, '#16a34a']].forEach(([name, v, col]) => {
+      g.strokeStyle = g.fillStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px, py); g.lineTo(px + v[0] * 34, py - v[1] * 34); g.stroke();
+      g.font = 'bold 12px sans-serif'; g.fillText(name, px + v[0] * 43 - 3, py - v[1] * 43 + 4);
+    });
+    g.fillStyle = '#111'; g.fillText(String(n + 1), px - e.y[0] * 16 - 3, py + e.y[1] * 16 + 4);
+  });
+  g.strokeStyle = '#111'; g.lineWidth = 1.5; g.beginPath();
+  if (d.rect) { g.rect(sx - d.Lx * s / 2, sy - d.H * s, d.Lx * s, d.H * s); }
+  else {
+    for (let i = 0; i <= 60; i++) { const z = d.H * i / 60; g[i ? 'lineTo' : 'moveTo'](sx + d.geom.rAt(z) * s, sy - z * s); }
+    for (let i = 60; i >= 0; i--) { const z = d.H * i / 60; g.lineTo(sx - d.geom.rAt(z) * s, sy - z * s); }
+    g.closePath();
+  }
+  g.stroke();
+  g.fillStyle = '#111'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('Vista superior', cx, 450); g.fillText(d.side ? 'Vista lateral (plano del agitador 1)' : 'Vista lateral', sx, 450);
+  if (d.side) { g.fillStyle = '#dc2626'; g.fillText('Flechas rojas: hacia dónde empuja la hélice', sx, 60); }
+  g.textAlign = 'left';
+  return png(c);
+}
+/* superficie donde la velocidad media supera un umbral, vista en perspectiva (trazado de rayos) */
+function isoImage(d, s, U, level) {
+  const W = 900, H = 600, [c, g] = canvas(W, H);
+  const el = 32 * PI / 180, az = -40 * PI / 180;
+  const fwd = [Math.cos(el) * Math.sin(-az), Math.cos(el) * Math.cos(az), -Math.sin(el)];
+  const right = [Math.cos(az), Math.sin(az), 0], up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
+  const center = [0, 0, d.H / 2], diag = Math.hypot(d.Lx, d.Ly, d.H);
+  const k = Math.min((W - 60) / (Math.max(d.Lx, d.Ly) * 1.08), (H - 90) / (Math.max(d.Lx, d.Ly) * Math.sin(el) + d.H * Math.cos(el) + 0.05 * d.T));
+  const speed = (x, y, z) => {
+    const fx = (x - s.x0) / s.dx - 0.5, fy = (y - s.y0) / s.dx - 0.5, fz = (z - s.z0) / s.dx - 0.5;
+    const i = Math.floor(fx), j = Math.floor(fy), kk = Math.floor(fz);
+    if (i < 0 || j < 0 || kk < 0 || i >= s.nx - 1 || j >= s.ny - 1 || kk >= s.nz - 1) return 0;
+    const tx = fx - i, ty = fy - j, tz = fz - kk;
+    let v = 0;
+    for (let q = 0; q < 8; q++) {
+      const id = (i + (q & 1)) + s.nx * ((j + ((q >> 1) & 1)) + s.ny * (kk + ((q >> 2) & 1)));
+      if (!s.flags[id]) v += (q & 1 ? tx : 1 - tx) * (q & 2 ? ty : 1 - ty) * (q & 4 ? tz : 1 - tz) * U[4 * id + 3];
+    }
+    return v;
+  };
+  const inside = (x, y, z) => z >= 0 && z <= d.H && (d.rect ? Math.abs(x) <= d.Lx / 2 && Math.abs(y) <= d.Ly / 2 : Math.hypot(x, y) <= d.geom.rAt(z));
+  const img = g.getImageData(0, 0, W, H), step = s.dx * 0.8, light = [-0.4, -0.55, 0.73];
+  for (let py = 40; py < H - 10; py++) for (let px = 0; px < W; px++) {
+    const u = (px - W / 2) / k, v = (H / 2 + 15 - py) / k;
+    const ox = center[0] + right[0] * u + up[0] * v - fwd[0] * diag, oy = center[1] + right[1] * u + up[1] * v - fwd[1] * diag, oz = center[2] + right[2] * u + up[2] * v - fwd[2] * diag;
+    // sólo el tramo que cae dentro de la altura del líquido
+    let t0 = (d.H - oz) / fwd[2], t1 = -oz / fwd[2];
+    if (t0 < 0) t0 = 0;
+    for (let t = t0; t <= t1; t += step) {
+      const x = ox + fwd[0] * t, y = oy + fwd[1] * t, z = oz + fwd[2] * t;
+      if (!inside(x, y, z) || speed(x, y, z) < level) continue;
+      let a = t - step, b = t;
+      for (let it = 0; it < 4; it++) { const m = (a + b) / 2; if (speed(ox + fwd[0] * m, oy + fwd[1] * m, oz + fwd[2] * m) < level) a = m; else b = m; }
+      const hx = ox + fwd[0] * b, hy = oy + fwd[1] * b, hz = oz + fwd[2] * b, e = s.dx;
+      let n = [speed(hx - e, hy, hz) - speed(hx + e, hy, hz), speed(hx, hy - e, hz) - speed(hx, hy + e, hz), speed(hx, hy, hz - e) - speed(hx, hy, hz + e)];
+      const m = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / m);
+      const lum = 0.35 + 0.65 * Math.abs(n[0] * light[0] + n[1] * light[1] + n[2] * light[2]), o = 4 * (px + W * py);
+      img.data[o] = 25 * lum; img.data[o + 1] = 135 * lum + 20 * lum * lum; img.data[o + 2] = 245 * lum;
+      break;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // contorno del tanque
+  const pr = (x, y, z) => { const q = [x - center[0], y - center[1], z - center[2]]; return [W / 2 + k * (q[0] * right[0] + q[1] * right[1] + q[2] * right[2]), H / 2 + 15 - k * (q[0] * up[0] + q[1] * up[1] + q[2] * up[2])]; };
+  g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 1.2;
+  for (const z of [d.rect ? 0 : d.geom.hb, d.H]) {
+    g.beginPath();
+    if (d.rect) [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].forEach(([a, b], i) => { const p = pr(a * d.Lx / 2, b * d.Ly / 2, z); g[i ? 'lineTo' : 'moveTo'](p[0], p[1]); });
+    else for (let i = 0; i <= 90; i++) { const a = i * 2 * PI / 90, R = d.geom.rAt(z), p = pr(R * Math.cos(a), R * Math.sin(a), z); g[i ? 'lineTo' : 'moveTo'](p[0], p[1]); }
+    g.stroke();
+  }
+  title(g, 'Zonas con velocidad mayor que ' + sig(level, 2) + ' m/s', W);
+  return png(c);
+}
+function curvesImage(mix) {
+  const [c, g] = canvas(900, 420);
+  title(g, 'Concentración en 8 puntos del tanque (1 = mezcla uniforme)', 900);
+  const x0 = 60, y0 = 370, w = 810, h = 310, tmax = mix.tiempo, X = t => x0 + w * t / tmax, Y = v => y0 - h * clamp(v, 0, 3) / 3;
+  g.strokeStyle = '#ccc'; g.fillStyle = '#111'; g.font = '13px sans-serif'; g.lineWidth = 1;
+  for (let v = 0; v <= 3; v += 0.5) { g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x0 + w, Y(v)); g.stroke(); g.fillText(es(v, 1), 28, Y(v) + 4); }
+  for (let k = 0; k <= 6; k++) g.fillText(sig(tmax * k / 6, 3), X(tmax * k / 6) - 10, y0 + 18);
+  g.fillText('tiempo (s)', x0 + w / 2 - 25, y0 + 38);
+  g.fillStyle = 'rgba(20,160,120,.18)'; g.fillRect(x0, Y(1.05), w, Y(0.95) - Y(1.05));
+  const cols = ['#2563eb', '#f97316', '#16a34a', '#dc2626', '#9333ea', '#a16207', '#db2777', '#475569'];
+  cols.forEach((col, i) => { g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath(); mix.curve.forEach((row, n) => g[n ? 'lineTo' : 'moveTo'](X(row[0]), Y(row[i + 1]))); g.stroke(); });
+  if (mix.t95 != null) { g.strokeStyle = '#111'; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(X(mix.t95), y0); g.lineTo(X(mix.t95), y0 - h); g.stroke(); g.setLineDash([]); g.fillStyle = '#111'; g.fillText('t95 = ' + sig(mix.t95, 3) + ' s', X(mix.t95) + 6, y0 - h + 14); }
+  return png(c);
+}
+function snapsImage(snaps) {
+  const p = snaps[0].plane, sc = Math.min(420 / p.w, 300 / p.h), w = p.w * sc, h = p.h * sc, cols = 2, rows = Math.ceil(snaps.length / 2);
+  const [c, g] = canvas(Math.round(cols * (w + 16) + 100), Math.round(rows * (h + 30) + 44));
+  title(g, 'Cómo se mezcla la tinta (corte vertical)', c.width);
+  snaps.forEach((s, i) => {
+    const x = 10 + (i % 2) * (w + 16), y = 40 + Math.floor(i / 2) * (h + 30);
+    g.fillStyle = '#111'; g.font = '14px sans-serif'; g.fillText(sig(s.time, 3) + ' s', x + 4, y + 12);
+    g.drawImage(heat(s.plane, 2, true), x, y + 18, w, h);
+  });
+  colorbar(g, c.width - 76, 50, Math.min(c.height - 90, 300), 2, 'c/c final');
+  return png(c);
+}
+
+/* ---- resultados ---- */
+function results(d, s, U, power, mix, info) {
+  let vol = 0, sum = 0, slow = 0, above = 0, max = 0;
+  const slowLim = d.side ? 0.1 : 0.05 * d.tip;
+  const speeds = [];
+  for (let i = 0; i < s.n; i++) if (!s.flags[i]) { const v = U[4 * i + 3]; vol++; sum += v; if (v < slowLim) slow++; if (v > max) max = v; if (i % 7 === 0) speeds.push(v); }
+  const mean = sum / vol;
+  speeds.sort((a, b) => a - b);
+  const p95 = speeds[Math.floor(speeds.length * 0.95)] || max;
+  const vmax = d.side ? Math.max(0.3, niceMax(1.2 * mean)) : niceMax(p95);
+  const level = d.side ? (p95 > 0.5 ? 0.5 : niceMax(p95 * 0.6)) : niceMax(1.6 * mean);
+  for (let i = 0; i < s.n; i++) if (!s.flags[i] && U[4 * i + 3] > level) above++;
+  const rho = d.rho, n = d.rps, D = d.D, Np = power / (rho * n * n * n * Math.pow(D, 5) * d.rotors.length);
+  const units = d.side ? d.rotors.length : 1;
+  const images = [{ titulo: 'Tanque y agitadores', url: layoutImage(d) }, { titulo: 'Zonas rápidas en 3D', url: isoImage(d, s, U, level) }];
+  const zs = d.side ? [0.025, 0.25, 0.5, 0.75] : [0.05, clamp(d.rotors[0].pos[2] / d.H, 0.06, 0.95), 0.6, 0.9];
+  for (const f of [...new Set(zs.map(v => Math.round(v * 1000) / 1000))]) {
+    const z = f * d.H;
+    images.push({ titulo: 'Velocidad en planta a ' + sig(z, 2) + ' m del fondo', url: sliceImage(horizontalPlane(s, U, z), { title: 'Velocidad en planta, Z = ' + sig(z, 2) + ' m', vmax, arrows: 'y' }) });
+  }
+  const vp = verticalPlane(s, U, 4, d.plane);
+  images.push({ titulo: 'Velocidad en corte vertical', url: sliceImage(vp, { title: d.side ? 'Corte vertical por el agitador 1' : 'Velocidad en un corte vertical por el eje', vmax, arrows: 'z' }) });
+  images.push({ titulo: 'Zonas lentas', url: sliceImage(vp, { title: 'Zonas lentas (naranja): menos de ' + sig(slowLim, 2) + ' m/s', threshold: slowLim, vmax }) });
+  if (mix && mix.snaps.length) images.push({ titulo: 'Cómo se mezcla la tinta', url: snapsImage(mix.snaps) });
+  if (mix && mix.curve.length > 1) images.push({ titulo: 'Tiempo de mezcla', url: curvesImage(mix) });
+  const avisos = [];
+  if (!info.coarse.stable && !info.fine.stable) avisos.push('El flujo todavía seguía cambiando al terminar: tome los valores con reserva o elija más tiempo.');
+  const cellsD = D / s.dx;
+  avisos.push(d.side ? 'La potencia es orientativa: todavía no se comparó con un equipo real.'
+    : 'La potencia calculada en el navegador puede alejarse bastante de la real (en las pruebas, +55 % con palas inclinadas y −20 % con Rushton): para elegir el motor use la de las fórmulas.');
+  if (cellsD < 24) avisos.push('El agitador mide sólo ' + Math.round(cellsD) + ' celdas: la potencia y el chorro cercano son aproximados.');
+  if (d.side) avisos.push('La pala de la hélice es un modelo genérico (plana, con el ancho y el ángulo indicados), no el perfil del fabricante.');
+  const out = {
+    mean, power, Np, units, powerEach: power / units, slow: slow / vol, slowLim, above: above / vol, level,
+    t95: mix ? mix.t95 : undefined, mixTime: mix ? mix.tiempo : undefined,
+    cells: s.n, dx: s.dx, cellsD, revs: info.coarse.revs + info.fine.revs + info.avgRevs, simTime: (info.fine.revs + info.avgRevs) / n,
+    stable: info.coarse.stable || info.fine.stable, speed: info.speed, minutos: info.minutos, Re: d.Re, images, avisos
+  };
+  return out;
+}
+
+Object.assign(L, { layoutImage, MIN_D, minN, unitAxes, sideUnits, describe, check, plan, cellsFor, run, refine, sliceImage, heat, arrows, color });
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script id="ui">
 /* ====================================================================
    INTERFAZ — parte A: estado, campos, historial, guardado.
@@ -1976,9 +2932,45 @@ function showTab(name) {
 const RAW = 'https://raw.githubusercontent.com/' + M.CFD_REPO + '/resultados/';
 const API = 'https://api.github.com/repos/' + M.CFD_REPO;
 const TOKEN_KEY = 'tanques.github';
+const SIM_KEY = 'tanques.sim';
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Simulaciones+tanques&target_name=' + M.CFD_REPO.split('/')[0] + '&expires_in=365&actions=write';
+const SIM_TIMES = { rapida: ['Rápida (unos 3 minutos)', 180], buena: ['Buena (unos 8 minutos)', 480], fina: ['Muy fina (unos 20 minutos)', 1200] };
 let simQuality = 'rapida', simTimer = null, simFormHtml = '', simMsg = null, simBusy = false, simPending = [], simData = [];
+let simJob = null;                                       // simulación en curso en este navegador
+let simNew = null;                                       // resultado recién terminado: se muestra desplegado
 const simBorradas = new Map();
+const simPrefs = Object.assign({ mode: 'center', time: 'buena', mixing: false, side: {} }, (() => { try { return JSON.parse(localStorage.getItem(SIM_KEY)) || {}; } catch (e) { return {}; } })());
+const simSave = () => { try { localStorage.setItem(SIM_KEY, JSON.stringify(simPrefs)); } catch (e) { /* no se recuerda */ } };
+
+/* datos de las hélices laterales: los que el usuario no tocó salen del tamaño del tanque */
+const SIDE_FIELDS = [['n', 'Cantidad de agitadores', ''], ['props', 'Hélices en cada eje', ''], ['D', 'Diámetro de la hélice', 'm'], ['nb', 'Palas por hélice', ''], ['rpm', 'Velocidad', 'rpm'],
+  ['z', 'Altura de la primera hélice', 'm'], ['wallDist', 'Distancia de la primera hélice a la pared', 'm'], ['gap', 'Separación entre hélices sobre el eje', 'm'],
+  ['W', 'Ancho de pala', 'm'], ['theta', 'Ángulo de pala', '°'], ['azimut', 'Posición del primer agitador en la pared', '°']];
+function sideValues() {
+  const g = M.tankGeom(S.cfg.tank), T = g.Teq, H = Math.min(S.cfg.tank.H, S.cfg.tank.Ht), r = v => Math.round(v * 100) / 100;
+  const D = simPrefs.side.D || r(Math.min(T / 10, H / 2.5));
+  // por defecto cada agitador apunta perpendicular a la pared (los dos ángulos en cero)
+  const def = { n: 2, props: 1, D, nb: 2, rpm: Math.max(1, Math.round(3.5 / (Math.PI * D) * 60)), z: r(Math.min(Math.max(0.8 * D, 0.3 * H), H - 0.6 * D)), wallDist: r(0.6 * D), gap: r(1.5 * D),
+    azimut: 180, W: r(0.12 * D), theta: 25, same: true, ah: 0, av: 0 };
+  const v = Object.assign(def, simPrefs.side);
+  v.units = MixLbm.sideUnits(Object.assign({}, v, { n: Math.max(1, Math.min(4, Math.round(v.n) || 1)) }));
+  return v;
+}
+function sideForm(side) {
+  const inp = (k, v) => '<input type="number" step="any" data-side="' + k + '" value="' + v + '">';
+  const uinp = (u, k, v, label) => '<input type="number" step="any" data-unit="' + u + '" data-uk="' + k + '" value="' + Math.round(v * 100) / 100 + '" aria-label="' + label + ' del agitador ' + (u + 1) + '">';
+  const lab = (label, u, html) => '<label><span>' + label + (u ? ' <small>' + u + '</small>' : '') + '</span>' + html + '</label>';
+  let h = '<p class="hint">El tanque y el líquido salen de la pestaña Diseño. Acá van las hélices:</p><div class="sim-fields">' +
+    SIDE_FIELDS.filter(f => (side.same !== false || f[0] !== 'azimut') && (side.props > 1 || f[0] !== 'gap')).map(([k, label, u]) => lab(label, u, inp(k, side[k]))).join('') + '</div>' +
+    '<h3>Orientación</h3><p class="hint">Cada agitador tiene sus propios ejes: <b>x</b> tangente a la pared, horizontal (a la derecha mirando hacia adentro); <b>y</b> perpendicular a la pared, hacia adentro; <b>z</b> hacia arriba. Con los dos ángulos en 0 apunta perpendicular a la pared.</p>' +
+    '<label class="sim-check"><input type="checkbox" id="simSame"' + (side.same !== false ? ' checked' : '') + '> Mismos ángulos para todos los agitadores</label>';
+  if (side.same !== false) h += '<div class="sim-fields">' + lab('Ángulo horizontal (+ hacia x)', '°', inp('ah', side.ah)) + lab('Ángulo vertical (+ hacia arriba)', '°', inp('av', side.av)) + '</div>';
+  else h += '<div style="overflow-x:auto"><table class="t sim-units"><thead><tr><th>Agitador</th><th>Posición en la pared (°)</th><th>Horizontal (°)</th><th>Vertical (°)</th></tr></thead><tbody>' +
+    side.units.map((u, i) => '<tr><td>' + (i + 1) + '</td><td>' + uinp(i, 'azimut', u.azimut, 'Posición') + '</td><td>' + uinp(i, 'ah', u.ah, 'Ángulo horizontal') + '</td><td>' + uinp(i, 'av', u.av, 'Ángulo vertical') + '</td></tr>').join('') + '</tbody></table></div>';
+  return h;
+}
+const sideNow = () => simPrefs.mode === 'side' ? sideValues() : null;
+
 function simToken(v) {
   try {
     if (v === undefined) return localStorage.getItem(TOKEN_KEY) || '';
@@ -1992,40 +2984,70 @@ function ghApi(path, opts) {
   delete o.token;
   return fetch(API + path, o);
 }
-function simName() {
+function simName(side) {
   const c = S.cfg, t = c.tank, fondo = { cone: ' fondo cónico', hemi: ' fondo semiesférico', tori: ' fondo toriesférico' }[t.bottom] || '';
   const tanque = t.shape === 'rect' ? 'rectangular ' + Dw.tr(t.L, 3) + ' × ' + Dw.tr(t.W, 3) + ' m' : 'T ' + Dw.tr(t.T, 3) + ' m' + fondo;
+  if (side) return side.n + (side.n > 1 ? ' agitadores laterales' : ' agitador lateral') + ', hélice D ' + Dw.tr(side.D, 3) + ' m en ' + tanque + ', ' + Dw.tr(side.rpm, 3) + ' rpm';
   return IMP[c.imp.type].name.split(' (')[0] + ' D ' + Dw.tr(c.imp.D, 3) + ' m en ' + tanque + ', ' + Dw.tr(c.imp.rpm, 3) + ' rpm';
 }
+
 function renderSimForm(force) {
-  const no = M.cfdSupport(S.cfg), fl = S.cfg.fluid, host = $('#simform'), token = simToken();
-  let h = '<p class="note-box">Resuelve las ecuaciones del movimiento del fluido para este tanque y entrega velocidades, zonas lentas, potencia y tiempo de mezcla. El cálculo corre en GitHub: puede cerrar la página y ver el resultado después. Sigue siendo un modelo: la superficie es plana (sin vórtice) y el líquido es uno solo.</p>';
-  if (no.length) h += '<div class="al warn">Esta configuración todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>';
-  else {
-    h += '<p><b>Se va a simular:</b> ' + esc(simName()) + '.' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
-      '<div class="sim-go"><label>Calidad <select id="simQ"><option value="rapida">Rápida (malla gruesa)</option><option value="normal">Normal (tarda más)</option></select></label>' +
-      (token ? '<button type="button" class="btn acc" id="simRun"' + (simBusy ? ' disabled' : '') + '>' + (simBusy ? 'Enviando…' : 'Lanzar simulación') + '</button>' : '') + '</div>' +
-      '<p class="hint"><b>Los resultados y las medidas quedan públicos.</b></p>';
-  }
+  const side = sideNow(), geom = M.tankGeom(S.cfg.tank), host = $('#simform'), fl = S.cfg.fluid;
+  const no = MixLbm.check(S.cfg, geom, side), gpu = !!navigator.gpu;
+  const opt = (v, t, sel) => '<option value="' + v + '"' + (sel === v ? ' selected' : '') + '>' + t + '</option>';
+  let h = '<p class="note-box">Resuelve las ecuaciones del movimiento del fluido con la <b>placa de video de esta computadora</b>, hasta el régimen continuo (el arranque se descarta). Entrega velocidades, zonas lentas y potencia. Nada se envía a internet. La superficie es plana (sin vórtice) y el líquido es uno solo.</p>' +
+    '<div class="sim-go"><label>Agitadores <select id="simMode">' + opt('center', 'El de la pestaña Diseño (vertical, al centro)', simPrefs.mode) + opt('side', 'Hélices laterales, entran por la pared', simPrefs.mode) + '</select></label></div>';
+  if (side) h += sideForm(side) + (no.length ? '' : '<img class="sim-plano" alt="Ubicación de los agitadores y sentido del empuje" src="' + MixLbm.layoutImage(MixLbm.describe(S.cfg, geom, side)) + '">');
+  h += '<div class="sim-go"><label>Tiempo de cálculo <select id="simTime">' + Object.keys(SIM_TIMES).map(k => opt(k, SIM_TIMES[k][0], simPrefs.time)).join('') + '</select></label>' +
+    '<label class="sim-check"><input type="checkbox" id="simMix"' + (simPrefs.mixing ? ' checked' : '') + '> Ensayo de mezcla con tinta</label></div>';
+  if (no.length) h += '<div class="al warn">Todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>';
+  else if (!gpu) h += '<div class="al warn">Este navegador no puede usar la placa de video para calcular (falta WebGPU). Use Chrome o Edge actualizados en una computadora.</div>';
+  else h += '<p><b>Se va a simular:</b> ' + esc(simName(side)) + '.' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
+    '<div class="sim-go"><button type="button" class="btn acc" id="simHere"' + (simJob ? ' disabled' : '') + '>' + (simJob ? 'Simulando…' : 'Simular acá') + '</button></div>' +
+    '<p class="hint">Deje esta pestaña abierta y a la vista mientras calcula. El tiempo es aproximado: depende de la placa.</p>';
   if (simMsg) h += '<div class="al ' + simMsg[0] + '" role="status">' + esc(simMsg[1]) + '</div>';
-  if (token) h += '<p class="hint">Conectado con GitHub en este navegador. <button type="button" class="linkbtn" id="simOut">Borrar la clave</button></p>';
-  else {
-    h += '<div class="sim-key"><h3>Conectar con GitHub (una sola vez)</h3><p class="hint">Así la simulación se lanza desde acá, sin salir de la página.</p><ol>' +
-      '<li><a href="' + esc(TOKEN_URL) + '" target="_blank" rel="noopener">Crear la clave en GitHub ↗</a></li>' +
-      '<li>En «Repository access» elija «Only select repositories» y marque <b>' + esc(M.CFD_REPO.split('/')[1]) + '</b>.</li>' +
-      '<li>Presione «Generate token», cópielo y péguelo acá:</li></ol>' +
-      '<div class="sim-go"><input type="password" id="simTok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Clave de GitHub"><button type="button" class="btn" id="simSave">Guardar</button></div>' +
-      '<p class="hint">La clave queda sólo en este navegador. No la use en una computadora compartida ni se la pase a nadie.</p>' +
-      (no.length ? '' : '<p class="hint">Sin clave: <a href="' + esc(M.cfdRequest(S.cfg, simQuality, simName())) + '" target="_blank" rel="noopener">lanzar confirmando en GitHub ↗</a></p>') + '</div>';
-  }
+  if (!side) h += githubBox();
   if (h === simFormHtml && !force) return;          // no borrar lo que se está escribiendo
+  const open = !!($('#simGh') || {}).open;
   simFormHtml = h; host.innerHTML = h;
-  const q = $('#simQ');
-  if (q) { q.value = simQuality; q.addEventListener('change', () => { simQuality = q.value; renderSimForm(); }); }
+  if ($('#simGh')) $('#simGh').open = open;
+  const change = (id, fn) => { const e = $(id); if (e) e.addEventListener('change', () => { fn(e); simSave(); renderSimForm(); }); };
+  change('#simMode', e => { simPrefs.mode = e.value; simMsg = null; });
+  change('#simTime', e => { simPrefs.time = e.value; });
+  change('#simMix', e => { simPrefs.mixing = e.checked; });
+  change('#simQ', e => { simQuality = e.value; });
+  change('#simSame', e => {
+    const side = sideValues();
+    simPrefs.side.same = e.checked;
+    if (!e.checked) simPrefs.side.units = side.units.map(u => Object.assign({}, u));
+  });
+  $$('[data-side]', host).forEach(e => e.addEventListener('change', () => {
+    const k = e.dataset.side;
+    if (e.value === '' || !isFinite(+e.value)) delete simPrefs.side[k]; else simPrefs.side[k] = +e.value;
+    simSave(); renderSimForm();
+  }));
+  $$('[data-unit]', host).forEach(e => e.addEventListener('change', () => {
+    const units = sideValues().units.map(u => Object.assign({}, u));
+    if (e.value !== '' && isFinite(+e.value)) units[+e.dataset.unit][e.dataset.uk] = +e.value;
+    simPrefs.side.units = units; simSave(); renderSimForm(true);
+  }));
   const on = (id, fn) => { const e = $(id); if (e) e.addEventListener('click', fn); };
+  on('#simHere', startLocal);
   on('#simRun', launchSim);
   on('#simSave', saveToken);
   on('#simOut', () => { simToken(null); simMsg = null; simPending = []; renderSimForm(); });
+}
+/* alternativa: OpenFOAM en GitHub (agitador central) */
+function githubBox() {
+  const no = M.cfdSupport(S.cfg), token = simToken();
+  let h = '<details id="simGh" class="sim-gh"><summary>Otra opción: calcular en GitHub con OpenFOAM</summary><p class="hint">Se puede cerrar la página mientras calcula. <b>Los resultados y las medidas quedan públicos.</b></p>';
+  if (no.length) h += '<p class="hint">Esta configuración no entra en esa opción: ' + no.map(esc).join(' ') + '</p>';
+  else h += '<div class="sim-go"><label>Calidad <select id="simQ"><option value="rapida"' + (simQuality === 'rapida' ? ' selected' : '') + '>Rápida</option><option value="normal"' + (simQuality === 'normal' ? ' selected' : '') + '>Normal (cerca de 50 min)</option></select></label>' +
+    (token ? '<button type="button" class="btn" id="simRun"' + (simBusy ? ' disabled' : '') + '>' + (simBusy ? 'Enviando…' : 'Lanzar en GitHub') + '</button>' : '<a class="btn" href="' + esc(M.cfdRequest(S.cfg, simQuality, simName())) + '" target="_blank" rel="noopener">Confirmar en GitHub ↗</a>') + '</div>';
+  if (token) h += '<p class="hint">Conectado con GitHub en este navegador. <button type="button" class="linkbtn" id="simOut">Borrar la clave</button></p>';
+  else h += '<div class="sim-key"><p class="hint">Para lanzar sin salir de la página: <a href="' + esc(TOKEN_URL) + '" target="_blank" rel="noopener">crear una clave ↗</a> limitada al repositorio <b>' + esc(M.CFD_REPO.split('/')[1]) + '</b> y pegarla acá.</p>' +
+    '<div class="sim-go"><input type="password" id="simTok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Clave de GitHub"><button type="button" class="btn" id="simSave">Guardar</button></div></div>';
+  return h + '</details>';
 }
 async function saveToken() {
   const v = $('#simTok').value.trim();
@@ -2034,7 +3056,7 @@ async function saveToken() {
     const r = await ghApi('/actions/workflows/simulacion.yml', { token: v });
     if (!r.ok) { simMsg = ['error', 'GitHub rechazó la clave. Revise que esté bien copiada y que incluya este repositorio.']; renderSimForm(); return; }
   } catch (e) { simMsg = ['error', 'No se pudo consultar GitHub (¿sin conexión?).']; renderSimForm(); return; }
-  simToken(v); simMsg = simToken() ? ['ok', 'Clave guardada. Ya puede lanzar simulaciones desde acá.'] : ['error', 'Este navegador no permite guardar la clave.'];
+  simToken(v); simMsg = simToken() ? ['ok', 'Clave guardada.'] : ['error', 'Este navegador no permite guardar la clave.'];
   renderSimForm(); loadSims();
 }
 async function launchSim() {
@@ -2050,66 +3072,165 @@ async function launchSim() {
   } catch (e) { simMsg = ['error', 'No se pudo enviar (¿sin conexión?).']; }
   simBusy = false; renderSimForm(); loadSims();
 }
-const SIM_EST = { corriendo: ['En curso', 'warn'], lista: ['Lista', 'ok'], error: ['No terminó', 'error'] };
-const SIM_IMG = { 'velocidad_vertical.png': 'Velocidad, corte vertical', 'velocidad_superior.png': 'Velocidad, vista superior', 'zonas_lentas.png': 'Zonas lentas', 'mezcla_cortes.png': 'Cómo se mezcla la tinta', 'mezcla_curvas.png': 'Tiempo de mezcla' };
-function simCompare(d) {
-  const r = d.resultado;
-  let app = null; try { const res = M.compute(mergeCfg(M.defaultConfig(), d.cfg)); if (res.ok) app = res; } catch (e) { app = null; }
-  const val = (v, u) => v == null ? '—' : F(v, 3) + u;
-  return [['Número de potencia Np', val(r.Np, ''), app && val(app.Np.v, '')], ['Potencia en el eje', val(r.potencia_W, ' W'), app && val(app.P.v, ' W')],
-    ['Tiempo de mezcla al 95 %', r.t95_s == null ? 'no llegó' : val(r.t95_s, ' s'), app && (app.mix.valid ? val(app.mix.t95, ' s') : 'sin fórmula')],
-    ['Volumen en zonas lentas (< 5 % de la punta)', val(r.zona_lenta * 100, ' %'), '—']].map(q => [q[0], q[1], q[2] || '—']);
+
+/* ---- guardado en esta computadora ---- */
+let simMem = [];                                         // respaldo si el navegador no permite la base local
+function simDb(mode, fn) {
+  return new Promise((res, rej) => {
+    const q = indexedDB.open('tanques-sim', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('sims', { keyPath: 'id' });
+    q.onerror = () => rej(q.error);
+    q.onsuccess = () => { const db = q.result, tx = db.transaction('sims', mode), r = fn(tx.objectStore('sims')); tx.oncomplete = () => { db.close(); res(r.result); }; tx.onerror = () => { db.close(); rej(tx.error); }; };
+  });
 }
-const simImages = d => (d.imagenes || []).filter(f => SIM_IMG[f]).sort((a, b) => Object.keys(SIM_IMG).indexOf(a) - Object.keys(SIM_IMG).indexOf(b));
-const simCalc = r => 'Malla de ' + Math.round(r.celdas / 1000) + ' mil celdas, calidad ' + (r.calidad === 'normal' ? 'normal' : 'rápida') + ', ' + F(r.minutos, 2) + ' min de cálculo.';
-function simCard(d, open) {
-  const est = SIM_EST[d.estado] || SIM_EST.error, r = d.resultado, id = /^[a-z0-9-]{1,30}$/.test(d.id) ? d.id : '';
-  let body = '';
-  if (d.estado === 'corriendo') { const min = Math.round((Date.now() - new Date(d.fecha)) / 60000); body = '<p class="hint">Todavía se está calculando' + (min >= 1 && min < 400 ? ' (empezó hace ' + min + ' min)' : '') + '. Puede tardar entre varios minutos y una hora.</p>'; }
-  else if (d.estado !== 'lista' || !r) body = '<div class="al error">' + esc(d.mensaje || 'La simulación no terminó.') + '</div>';
-  else {
-    body = '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Resultado</th><th>Simulación</th><th>Fórmulas de la app</th></tr></thead><tbody>' + simCompare(d).map(q => '<tr><td>' + esc(q[0]) + '</td><td><b>' + esc(q[1]) + '</b></td><td>' + esc(q[2]) + '</td></tr>').join('') + '</tbody></table></div>' +
-      (r.convergido ? '' : '<div class="al warn">El cálculo no terminó de estabilizarse: tome estos números con reserva.</div>') +
-      (r.avisos || []).map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
-      '<div class="sim-imgs">' + simImages(d).map(f => '<figure><figcaption>' + SIM_IMG[f] + '</figcaption><a href="' + RAW + 'sim/' + id + '/' + f + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + SIM_IMG[f] + '" src="' + RAW + 'sim/' + id + '/' + f + '"></a></figure>').join('') + '</div>' +
-      '<p class="hint">' + esc(simCalc(r)) + '</p>';
+const simLocals = () => simDb('readonly', s => s.getAll()).then(a => a.concat(simMem), () => simMem.slice());
+
+/* ---- correr en el navegador ---- */
+function simElapsed(ms) { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s'; }
+function drawLive(f) {
+  const cv = $('#simLive'); if (!cv) return;
+  const g = cv.getContext('2d'), gap = 14, maxW = 900;
+  const planes = [f.top, f.side], k = Math.min((maxW - gap) / (f.top.w + f.side.w), 420 / Math.max(f.top.h, f.side.h));
+  cv.width = Math.round((f.top.w + f.side.w) * k + gap); cv.height = Math.round(Math.max(f.top.h, f.side.h) * k);
+  let x = 0;
+  planes.forEach((p, i) => { g.drawImage(MixLbm.heat(p, f.vmax, true), x, cv.height - p.h * k, p.w * k, p.h * k); MixLbm.arrows(g, p, 0, i ? 2 : 1, x, cv.height - p.h * k, k, true, f.vmax); x += p.w * k + gap; });
+  $('#simScale').textContent = 'Izquierda: en planta a ' + F(f.z, 2) + ' m. Derecha: corte vertical. Azul = quieto, rojo = ' + F(f.vmax, 2) + ' m/s o más.';
+}
+async function startLocal() {
+  if (simJob) return;
+  const side = sideNow(), cfg = clone(S.cfg), geom = M.tankGeom(cfg.tank);
+  if (MixLbm.check(cfg, geom, side).length || !navigator.gpu) return;
+  const job = simJob = { stop: false, t0: Date.now(), name: simName(side), total: null };
+  simMsg = null; renderSimForm();
+  const box = $('#simrun');
+  box.hidden = false;
+  box.innerHTML = '<div class="sim-running"><p><b>Simulando:</b> ' + esc(job.name) + '</p><progress id="simProg" max="100" value="0"></progress><p class="hint" id="simStage">Preparando…</p><p class="hint" id="simInfo"></p>' +
+    '<canvas id="simLive" role="img" aria-label="Velocidades mientras se calcula"></canvas><p class="hint" id="simScale"></p><button type="button" class="btn" id="simStop">Detener</button></div>';
+  $('#simStop').addEventListener('click', () => { job.stop = true; $('#simStage').textContent = 'Deteniendo…'; });
+  let stage = 'Preparando', pct = 0, device = null, gpuError = '', lock = null;
+  const clock = setInterval(() => { const e = $('#simStage'); if (e && !job.stop) e.textContent = stage + '. Lleva ' + simElapsed(Date.now() - job.t0) + (job.total ? ' de aproximadamente ' + simElapsed(job.total * 1000) : '') + '.'; }, 1000);
+  const warn = e => { e.preventDefault(); e.returnValue = ''; };
+  addEventListener('beforeunload', warn);
+  try {
+    try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* opcional */ }
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) throw new Error('No se encontró una placa de video que el navegador pueda usar.');
+    device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize } });
+    device.addEventListener('uncapturederror', e => { gpuError = e.error.message; job.stop = true; });
+    device.lost.then(info => { if (info.reason !== 'destroyed') { gpuError = 'La placa de video dejó de responder.'; job.stop = true; } });
+    const d = MixLbm.describe(cfg, geom, side);
+    const res = await MixLbm.run(device, d, Object.assign({ budget: SIM_TIMES[simPrefs.time][1], mixing: simPrefs.mixing }, window.SIM_OPTS), {   // SIM_OPTS: sólo para pruebas
+      stop: () => job.stop,
+      stage: (name, p) => { stage = name; pct = Math.max(pct, p); const e = $('#simProg'); if (e) e.value = pct; },
+      plan: (pl, speed, cells) => { job.total = pl.seconds; $('#simInfo').textContent = 'Malla fina de ' + (cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas. Su placa calcula ' + Math.round(speed / 1e6) + ' millones de celdas por segundo.'; },
+      live: async f => drawLive(f)
+    });
+    if (gpuError) throw new Error(gpuError);
+    const item = { id: 'L' + job.t0, local: true, estado: 'lista', nombre: job.name, fecha: new Date(job.t0).toISOString(), view: localView(d, cfg, side, res) };
+    try { await simDb('readwrite', s => s.put(item)); } catch (e) { simMem.push(item); simMsg = ['warn', 'El resultado no se pudo guardar en este navegador: descargue el PDF antes de cerrar.']; }
+    simNew = item.id;
+    if (!simMsg) simMsg = ['ok', 'Simulación terminada. Está abajo, en la lista.'];
+  } catch (e) {
+    const msg = gpuError || e.message || String(e);
+    simMsg = e.stopped && !gpuError ? ['warn', 'Simulación detenida.'] : ['error', /memory|memoria|too large|exceeds/i.test(msg) ? 'La placa se quedó sin memoria. Elija un tiempo de cálculo menor.' : 'No se pudo completar: ' + msg.slice(0, 200)];
+  } finally {
+    clearInterval(clock); removeEventListener('beforeunload', warn);
+    if (lock) lock.release().catch(() => {});
+    if (device) device.destroy();
+    simJob = null; box.hidden = true; box.innerHTML = '';
+    renderSimForm(); loadSims();
   }
-  const terminada = d.estado !== 'corriendo' || Date.now() - new Date(d.fecha) > 6 * 3600e3;    // una en curso se volvería a publicar
-  body += '<div class="sim-acc">' + (id && d.estado === 'lista' && r ? '<button type="button" class="btn sm" data-pdf="' + id + '">Descargar PDF</button>' : '') +
-    (id && terminada ? '<button type="button" class="btn sm sim-del" data-del="' + id + '">Borrar</button>' : '') + '</div>';
-  return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + '</small></summary>' + body + '</details>';
 }
-/* ---- informe en PDF ---- */
-function simInputs(cfg) {
+
+/* ---- contenido de un resultado (igual para pantalla y PDF) ---- */
+function simInputs(cfg, side) {
   const t = cfg.tank, b = cfg.baffles, i = cfg.imp, fl = cfg.fluid, m = v => F(v, 4) + ' m';
   const fondo = { flat: 'plano', tori: 'toriesférico', hemi: 'semiesférico', cone: 'cónico de ' + F(t.coneAngle, 3) + '°' }[t.bottom];
-  return [['Tanque', t.shape === 'rect' ? 'Rectangular de ' + F(t.L, 4) + ' × ' + m(t.W) : 'Cilíndrico, diámetro ' + m(t.T) + ', fondo ' + fondo],
-    ['Nivel de líquido', m(t.H) + ' (altura total del tanque ' + m(t.Ht) + ')'],
-    ['Bafles', b.on && b.n ? b.n + ' de ' + m(b.w) + ' de ancho y ' + m(b.len) + ' de largo, separados ' + m(b.gap) + ' de la pared' : 'Sin bafles'],
-    ['Agitador', IMP[i.type].name + ', diámetro ' + m(i.D)],
-    ['Palas', i.nb + ', de ' + m(i.W) + ' de ancho' + (i.type === 'pbt' ? ', inclinadas ' + F(i.theta, 3) + '°' : '')],
-    ['Impulsores', i.nImp + ', el primero a ' + m(i.C) + ' del fondo' + (i.nImp > 1 ? ', separados ' + m(i.spacing) : '')],
-    ['Velocidad', F(i.rpm, 4) + ' rpm'],
-    ['Líquido', 'Densidad ' + F(fl.rho, 4) + ' kg/m³, viscosidad ' + F(fl.mu * 1000, 4) + ' mPa·s']];
+  const rows = [['Tanque', t.shape === 'rect' ? 'Rectangular de ' + F(t.L, 4) + ' × ' + m(t.W) : 'Cilíndrico, diámetro ' + m(t.T) + ', fondo ' + fondo],
+    ['Nivel de líquido', m(t.H) + ' (altura total del tanque ' + m(t.Ht) + ')']];
+  if (side) {
+    rows.push(['Agitadores', side.n + ', cada uno con ' + side.props + (side.props > 1 ? ' hélices' : ' hélice') + ' de ' + m(side.D) + ' y ' + side.nb + ' palas, a ' + F(side.rpm, 4) + ' rpm'],
+      ['Ubicación', 'Primera hélice a ' + m(side.z) + ' de altura y ' + m(side.wallDist) + ' de la pared' + (side.props > 1 ? '; separación sobre el eje ' + m(side.gap) : '')],
+      ...side.units.map((u, i) => ['Agitador ' + (i + 1), 'En la pared a ' + F(u.azimut, 3) + '°; ángulo horizontal ' + F(u.ah, 3) + '°, vertical ' + F(u.av, 3) + '° (0° y 0° = perpendicular a la pared)']),
+      ['Pala (modelo genérico)', 'Ancho ' + m(side.W) + ', ángulo ' + F(side.theta, 3) + '°']);
+  } else {
+    rows.push(['Bafles', b.on && b.n ? b.n + ' de ' + m(b.w) + ' de ancho y ' + m(b.len) + ' de largo, separados ' + m(b.gap) + ' de la pared' : 'Sin bafles'],
+      ['Agitador', IMP[i.type].name + ', diámetro ' + m(i.D)],
+      ['Palas', i.nb + ', de ' + m(i.W) + ' de ancho' + (i.type === 'pbt' ? ', inclinadas ' + F(i.theta, 3) + '°' : '')],
+      ['Impulsores', i.nImp + ', el primero a ' + m(i.C) + ' del fondo' + (i.nImp > 1 ? ', separados ' + m(i.spacing) : '')],
+      ['Velocidad', F(i.rpm, 4) + ' rpm']);
+  }
+  rows.push(['Líquido', 'Densidad ' + F(fl.rho, 4) + ' kg/m³, viscosidad ' + F(fl.mu * 1000, 4) + ' mPa·s']);
+  return rows;
 }
+const num = (x, u, s) => x == null || !isFinite(x) ? '—' : F(x, s || 3) + u;
+function formulas(cfg) { try { const res = M.compute(mergeCfg(M.defaultConfig(), cfg)); return res.ok ? res : null; } catch (e) { return null; } }
+function localView(d, cfg, side, r) {
+  const app = side ? null : formulas(cfg), t95 = r.t95 === undefined ? null : r.t95 === null ? 'no llegó' : num(r.t95, ' s');
+  const rows = [['Velocidad media en el tanque', num(r.mean, ' m/s'), '—']];
+  if (side) rows.push(['Volumen con menos de 0,1 m/s', num(100 * r.slow, ' %'), '—'], ['Volumen con más de ' + F(r.level, 2) + ' m/s', num(100 * r.above, ' %'), '—'],
+    ['Potencia en el eje, total', num(r.power / 1000, ' kW'), '—'], ['Potencia por agitador', num(r.powerEach / 1000, ' kW'), '—']);
+  else rows.push(['Número de potencia Np', num(r.Np, ''), app ? num(app.Np.v, '') : '—'], ['Potencia en el eje', num(r.power, ' W'), app ? num(app.P.v, ' W') : '—'],
+    ['Volumen en zonas lentas (< 5 % de la punta)', num(100 * r.slow, ' %'), '—']);
+  if (t95) rows.push(['Tiempo de mezcla al 95 %', t95, app && app.mix.valid ? num(app.mix.t95, ' s') : '—']);
+  return { titulo: 'Resultados en régimen continuo', entradas: simInputs(cfg, side), cabecera: side ? ['Resultado', 'Simulación'] : ['Resultado', 'Simulación', 'Fórmulas de la app'],
+    filas: side ? rows.map(q => q.slice(0, 2)) : rows, extras: [['Número de Reynolds', num(r.Re, '')]], avisos: r.avisos,
+    calculo: 'Calculado en el navegador (Lattice Boltzmann): ' + (r.cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas de ' + F(100 * r.dx, 2) + ' cm, ' + Math.round(r.revs) + ' vueltas, ' + F(r.minutos, 2) + ' min.',
+    imagenes: r.images };
+}
+function githubView(d) {
+  const r = d.resultado, cfg = mergeCfg(M.defaultConfig(), d.cfg), app = formulas(d.cfg), id = /^[a-z0-9-]{1,30}$/.test(d.id) ? d.id : '';
+  return { titulo: 'Resultados', entradas: simInputs(cfg, null), cabecera: ['Resultado', 'Simulación', 'Fórmulas de la app'],
+    filas: [['Número de potencia Np', num(r.Np, ''), app ? num(app.Np.v, '') : '—'], ['Potencia en el eje', num(r.potencia_W, ' W'), app ? num(app.P.v, ' W') : '—'],
+      ['Tiempo de mezcla al 95 %', r.t95_s == null ? 'no llegó' : num(r.t95_s, ' s'), app && app.mix.valid ? num(app.mix.t95, ' s') : '—'],
+      ['Volumen en zonas lentas (< 5 % de la punta)', num(r.zona_lenta * 100, ' %'), '—']],
+    extras: [['Torque en el eje', num(r.par_Nm, ' N·m')], ['Velocidad media en el tanque', num(r.velocidad_media_ms, ' m/s')], ['Número de Reynolds', num(r.Re, '')]],
+    avisos: (r.convergido ? [] : ['El cálculo no terminó de estabilizarse: tome estos números con reserva.']).concat(r.avisos || []),
+    calculo: 'Calculado en GitHub (OpenFOAM): malla de ' + Math.round(r.celdas / 1000) + ' mil celdas, calidad ' + (r.calidad === 'normal' ? 'normal' : 'rápida') + ', ' + F(r.minutos, 2) + ' min.',
+    imagenes: (d.imagenes || []).filter(f => SIM_IMG[f]).sort((a, b) => Object.keys(SIM_IMG).indexOf(a) - Object.keys(SIM_IMG).indexOf(b)).map(f => ({ titulo: SIM_IMG[f], url: RAW + 'sim/' + id + '/' + f })) };
+}
+const simView = d => d.local ? d.view : githubView(d);
+
+/* ---- lista ---- */
+const SIM_EST = { corriendo: ['En curso', 'warn'], lista: ['Lista', 'ok'], error: ['No terminó', 'error'] };
+const SIM_IMG = { 'velocidad_vertical.png': 'Velocidad, corte vertical', 'velocidad_superior.png': 'Velocidad, vista superior', 'zonas_lentas.png': 'Zonas lentas', 'mezcla_cortes.png': 'Cómo se mezcla la tinta', 'mezcla_curvas.png': 'Tiempo de mezcla' };
+const okId = id => /^[A-Za-z0-9-]{1,30}$/.test(id) ? id : '';
+function simCard(d, open) {
+  const est = SIM_EST[d.estado] || SIM_EST.error, id = okId(d.id), done = d.estado === 'lista' && (d.local ? d.view : d.resultado);
+  let body = '';
+  if (d.estado === 'corriendo') { const min = Math.round((Date.now() - new Date(d.fecha)) / 60000); body = '<p class="hint">Todavía se está calculando en GitHub' + (min >= 1 && min < 400 ? ' (empezó hace ' + min + ' min)' : '') + '.</p>'; }
+  else if (!done) body = '<div class="al error">' + esc(d.mensaje || 'La simulación no terminó.') + '</div>';
+  else {
+    const v = simView(d);
+    body = '<div style="overflow-x:auto"><table class="t"><thead><tr>' + v.cabecera.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + v.filas.map(q => '<tr>' + q.map((c, i) => '<td>' + (i === 1 ? '<b>' + esc(c) + '</b>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+      v.avisos.map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
+      '<div class="sim-imgs">' + v.imagenes.map(im => '<figure><figcaption>' + esc(im.titulo) + '</figcaption><img loading="lazy" alt="' + esc(im.titulo) + '" src="' + esc(im.url) + '"></figure>').join('') + '</div>' +
+      '<p class="hint">' + esc(v.calculo) + '</p>';
+  }
+  const terminada = d.estado !== 'corriendo' || Date.now() - new Date(d.fecha) > 6 * 3600e3;    // una en curso se volvería a publicar
+  body += '<div class="sim-acc">' + (id && done ? '<button type="button" class="btn sm" data-pdf="' + id + '">Descargar PDF</button>' : '') +
+    (id && terminada ? '<button type="button" class="btn sm sim-del" data-del="' + id + '">Borrar</button>' : '') + '</div>';
+  return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + (d.local ? ' · en esta computadora' : ' · en GitHub') + '</small></summary>' + body + '</details>';
+}
+
+/* ---- informe en PDF ---- */
 async function simJpeg(url) {
   const r = await fetch(url); if (!r.ok) throw new Error(r.status);
   const bmp = await createImageBitmap(await r.blob()), c = document.createElement('canvas');
   c.width = bmp.width; c.height = bmp.height;
-  const g = c.getContext('2d'); g.fillStyle = '#0b1016'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
   return { datos: atob(c.toDataURL('image/jpeg', 0.92).split(',')[1]), w: c.width, h: c.height };
 }
 async function simPdf(d) {
-  const r = d.resultado, cfg = mergeCfg(M.defaultConfig(), d.cfg), v = (x, u) => x == null ? '—' : F(x, 3) + u;
-  const bloques = [{ titulo: 'Simulación CFD de tanque agitado' }, { texto: d.nombre + ' · ' + new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) },
-    { texto: simCalc(r) + ' OpenFOAM: flujo estacionario con referencia rotante y trazador para la mezcla.', gris: true },
-    { sub: 'Datos de entrada' }, { tabla: simInputs(cfg), anchos: [0.24, 0.76] },
-    { sub: 'Resultados' }, { tabla: [['Resultado', 'Simulación', 'Fórmulas de la app'], ...simCompare(d)], anchos: [0.5, 0.25, 0.25], cabecera: true },
-    { tabla: [['Torque en el eje', v(r.par_Nm, ' N·m')], ['Velocidad media en el tanque', v(r.velocidad_media_ms, ' m/s')], ['Número de Reynolds', v(r.Re, '')]], anchos: [0.5, 0.5] },
-    ...(r.convergido ? [] : [{ texto: 'Atención: el cálculo no terminó de estabilizarse; tome estos números con reserva.' }]),
-    ...(r.avisos || []).map(a => ({ texto: 'Aviso: ' + a })),
+  const v = simView(d), n = v.cabecera.length;
+  const bloques = [{ titulo: 'Informe de simulación CFD' }, { texto: d.nombre + ' · ' + new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) },
+    { texto: v.calculo, gris: true },
+    { sub: 'Datos de entrada' }, { tabla: v.entradas, anchos: [0.24, 0.76] },
+    { sub: v.titulo }, { tabla: [v.cabecera, ...v.filas], anchos: n === 3 ? [0.5, 0.25, 0.25] : [0.6, 0.4], cabecera: true },
+    { tabla: v.extras, anchos: n === 3 ? [0.5, 0.5] : [0.6, 0.4] },
+    ...v.avisos.map(a => ({ texto: 'Aviso: ' + a })),
     { texto: 'La superficie se considera plana (sin vórtice) y el líquido es uno solo (sin sólidos ni gas).', gris: true }];
-  for (const f of simImages(d)) bloques.push({ imagen: await simJpeg(RAW + 'sim/' + d.id + '/' + f), leyenda: SIM_IMG[f] });
+  for (const im of v.imagenes) bloques.push({ imagen: await simJpeg(im.url), leyenda: im.titulo });
   const pdf = M.pdfBuild(bloques, 'Predimensionamiento: no reemplaza la verificación del fabricante ni de un especialista');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, c => c.charCodeAt(0))], { type: 'application/pdf' }));
@@ -2117,16 +3238,20 @@ async function simPdf(d) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function simDelete(d, btn) {
-  if (!simToken()) { alert('Para borrar hace falta conectar con GitHub: cargue la clave en «Conectar con GitHub», arriba.'); return; }
+  if (!d.local && !simToken()) { alert('Para borrar una simulación de GitHub hace falta la clave: está en «Otra opción: calcular en GitHub».'); return; }
   if (!confirm('¿Borrar la simulación «' + d.nombre + '»?\nDeja de verse en la app y no se puede recuperar desde acá.')) return;
   btn.disabled = true; btn.textContent = 'Borrando…';
   let error = '';
   try {
-    const r = await ghApi('/actions/workflows/borrar.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { id: d.id } }) });
-    if (!r.ok) error = r.status === 401 ? 'La clave venció o no es válida.' : 'GitHub no aceptó el pedido (código ' + r.status + ').';
-  } catch (e) { error = 'No se pudo enviar (¿sin conexión?).'; }
+    if (d.local) { simMem = simMem.filter(x => x.id !== d.id); await simDb('readwrite', s => s.delete(d.id)).catch(() => {}); }
+    else {
+      const r = await ghApi('/actions/workflows/borrar.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { id: d.id } }) });
+      if (!r.ok) error = r.status === 401 ? 'La clave venció o no es válida.' : 'GitHub no aceptó el pedido (código ' + r.status + ').';
+    }
+  } catch (e) { error = 'No se pudo borrar (¿sin conexión?).'; }
   if (error) { alert(error); btn.disabled = false; btn.textContent = 'Borrar'; return; }
-  simBorradas.set(d.id, Date.now()); loadSims();
+  if (!d.local) simBorradas.set(d.id, Date.now());
+  loadSims();
 }
 function simClick(e) {
   const btn = e.target.closest('[data-pdf],[data-del]'); if (!btn) return;
@@ -2152,21 +3277,20 @@ async function fetchIndex() {
 async function loadSims() {
   const host = $('#simlist'); clearTimeout(simTimer);
   if (!host.innerHTML) host.innerHTML = '<p class="hint">Buscando…</p>';
-  let data = [], fallo = false;
-  try { data = await fetchIndex(); } catch (e) { fallo = true; }
-  if (!fallo) {
-    // lo recién borrado se oculta mientras GitHub actualiza la lista
-    data = data.filter(d => !(Date.now() - (simBorradas.get(d.id) || 0) < 5 * 60000));
-    simData = data;
-    // un pedido enviado deja de estar «en cola» cuando ya figura en la lista
-    simPending = simPending.filter(p => Date.now() - p.t < 20 * 60000 && !data.some(d => d.nombre === p.nombre && new Date(d.fecha) > p.t - 120000));
-    const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
-    const cola = simPending.map(p => '<div class="sim-card"><p><span class="sim-st warn">En cola</span> ' + esc(p.nombre) + '</p></div>').join('');
-    host.innerHTML = cola + data.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') ||
-      '<p class="hint">Todavía no hay simulaciones. Un pedido nuevo tarda alrededor de un minuto en aparecer.</p>';
-    host.insertAdjacentHTML('beforeend', '<p class="hint">Consultado a las ' + new Date().toLocaleTimeString('es-AR') + '.</p>');
-  } else host.innerHTML = '<p class="hint">No se pudo consultar la lista (¿sin conexión?). Pruebe «Actualizar».</p>';
-  if (document.body.dataset.tab === 'sim' && (simPending.length || data.some(d => d.estado === 'corriendo'))) simTimer = setTimeout(loadSims, simToken() ? 30000 : 90000);
+  const local = await simLocals();
+  let remote = [], fallo = false;
+  try { remote = await fetchIndex(); } catch (e) { fallo = true; }
+  // lo recién borrado se oculta mientras GitHub actualiza la lista
+  remote = remote.filter(d => !(Date.now() - (simBorradas.get(d.id) || 0) < 5 * 60000));
+  simData = local.concat(remote).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+  // un pedido enviado deja de estar «en cola» cuando ya figura en la lista
+  simPending = simPending.filter(p => Date.now() - p.t < 20 * 60000 && !remote.some(d => d.nombre === p.nombre && new Date(d.fecha) > p.t - 120000));
+  const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
+  if (simNew && simData.some(d => d.id === simNew)) { open.clear(); open.add(simNew); simNew = null; }
+  const cola = simPending.map(p => '<div class="sim-card"><p><span class="sim-st warn">En cola</span> ' + esc(p.nombre) + '</p></div>').join('');
+  host.innerHTML = (cola + simData.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') || '<p class="hint">Todavía no hay simulaciones.</p>') +
+    (fallo ? '<p class="hint">No se pudo consultar las de GitHub (¿sin conexión?).</p>' : '');
+  if (document.body.dataset.tab === 'sim' && (simPending.length || remote.some(d => d.estado === 'corriendo'))) simTimer = setTimeout(loadSims, simToken() ? 30000 : 90000);
 }
 
 /* ====================== render principal ====================== */
