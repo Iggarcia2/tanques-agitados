@@ -15,7 +15,7 @@ Aplicación web en español, en **un solo archivo HTML** (sin dependencias, sin 
 
 ## Qué hace
 
-**Pantalla.** Los datos principales quedan a la vista y los detalles en «Avanzado». El contenido se reparte en las pestañas Diseño, Mezcla, Optimizar, Comparar y Fuentes; la barra superior muestra siempre los resultados clave.
+**Pantalla.** Modo oscuro. La tinta (simulación de mezcla) está junto al dibujo y las líneas de flujo se animan. Los datos principales quedan a la vista y los detalles en «Avanzado». El contenido se reparte en las pestañas Diseño, Mezcla, Optimizar, Comparar y Fuentes; la barra superior muestra siempre los resultados clave.
 
 **Tanque.** Cilíndrico vertical o rectangular. Fondo plano, toriesférico (DIN 28011), semiesférico o cónico con ángulo editable. El volumen se calcula con la geometría, fondo incluido.
 
