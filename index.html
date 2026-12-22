@@ -3453,7 +3453,7 @@ function simCard(d, open) {
     const v = simView(d);
     body = (simMedia(v) ? '<p class="sim-media">Velocidad media de todo el líquido <b>' + esc(simMedia(v)) + '</b></p>' : '') + '<div style="overflow-x:auto"><table class="t"><thead><tr>' + v.cabecera.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + v.filas.map(q => '<tr>' + q.map((c, i) => '<td>' + (i === 1 ? '<b>' + esc(c) + '</b>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
       v.avisos.map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
-      (v.vol3d ? '<div class="sim-3d"></div>' : '') +
+      (v.vol3d ? '<div class="sim-3d"></div>' : d.local ? '<div class="al warn">Este resultado no tiene la vista 3D para girar: se calculó con una versión anterior de la app y no guardó esos datos. Las simulaciones nuevas sí la tienen.</div>' : '') +
       '<div class="sim-imgs">' + v.imagenes.map(im => '<figure><figcaption>' + esc(im.titulo) + '</figcaption><img loading="lazy" alt="' + esc(im.titulo) + '" src="' + esc(im.url) + '"></figure>').join('') + '</div>' +
       '<p class="hint">' + esc(v.calculo) + '</p>';
   }
@@ -3471,7 +3471,7 @@ function mount3d(card) {
   const d = simData.find(x => x.id === card.dataset.id), v = d && d.view && d.view.vol3d;
   if (!v) return;
   const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: true });
-  if (!gl) return;
+  if (!gl) { host.innerHTML = '<p class="hint">Este navegador no pudo abrir la vista 3D (WebGL desactivado).</p>'; return; }
   const lv = x => F(x, 2) + ' m/s', lo = v.max * 0.02, hi = v.max * 0.7, first = M.clamp(v.level, lo, hi);
   host.innerHTML = '<p class="sim-3dt"><b>Velocidad en 3D.</b> Arrastre para girar; rueda del mouse o dos dedos para acercar.</p>' +
     '<div class="sim-3db"><button type="button" class="btn sm" data-v="inclinada">En perspectiva</button><button type="button" class="btn sm" data-v="arriba">Desde arriba</button><button type="button" class="btn sm" data-v="costado">De costado</button></div>' +
