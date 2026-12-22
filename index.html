@@ -161,6 +161,8 @@ a.btn.acc{color:#fff}
 .sim-check{display:flex;gap:6px;align-items:center}
 #simform label.sim-check{flex-wrap:nowrap;min-height:40px}
 #simform .sim-check input{width:18px;height:18px;min-height:0;flex:none;margin:0}
+.sim-media{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:8px 0;padding:10px 14px;border:1px solid var(--pri);border-radius:10px;background:var(--field)}
+.sim-media b{font-size:1.5rem;color:var(--pri2)}
 .sim-plano{display:block;max-width:100%;height:auto;background:#fff;border-radius:8px;margin:10px 0}
 .sim-units input{width:100%;min-width:64px;min-height:34px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:2px 6px}
 .sim-gh{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:6px 12px}
@@ -3194,7 +3196,7 @@ const num = (x, u, s) => x == null || !isFinite(x) ? '—' : F(x, s || 3) + u;
 function formulas(cfg) { try { const res = M.compute(mergeCfg(M.defaultConfig(), cfg)); return res.ok ? res : null; } catch (e) { return null; } }
 function localView(d, cfg, side, r) {
   const app = side ? null : formulas(cfg), t95 = r.t95 === undefined ? null : r.t95 === null ? 'no llegó' : num(r.t95, ' s');
-  const rows = [['Velocidad media en el tanque', num(r.mean, ' m/s'), '—']];
+  const rows = [['Velocidad media de todo el líquido', num(r.mean, ' m/s'), '—']];
   if (side) rows.push(['Volumen con menos de 0,1 m/s', num(100 * r.slow, ' %'), '—'], ['Volumen con más de ' + F(r.level, 2) + ' m/s', num(100 * r.above, ' %'), '—'],
     ['Potencia en el eje, total', num(r.power / 1000, ' kW'), '—'], ['Potencia por agitador', num(r.powerEach / 1000, ' kW'), '—']);
   else rows.push(['Número de potencia Np', num(r.Np, ''), app ? num(app.Np.v, '') : '—'], ['Potencia en el eje', num(r.power, ' W'), app ? num(app.P.v, ' W') : '—'],
@@ -3217,6 +3219,8 @@ function githubView(d) {
     imagenes: (d.imagenes || []).filter(f => SIM_IMG[f]).sort((a, b) => Object.keys(SIM_IMG).indexOf(a) - Object.keys(SIM_IMG).indexOf(b)).map(f => ({ titulo: SIM_IMG[f], url: RAW + 'sim/' + id + '/' + f })) };
 }
 const simView = d => d.local ? d.view : githubView(d);
+/* el dato principal, destacado arriba (sirve también para resultados ya guardados) */
+const simMedia = v => { const q = v.filas.concat(v.extras).find(x => /^Velocidad media/.test(x[0])); return q ? q[1] : ''; };
 
 /* ---- lista ---- */
 const SIM_EST = { corriendo: ['En curso', 'warn'], lista: ['Lista', 'ok'], error: ['No terminó', 'error'] };
@@ -3229,7 +3233,7 @@ function simCard(d, open) {
   else if (!done) body = '<div class="al error">' + esc(d.mensaje || 'La simulación no terminó.') + '</div>';
   else {
     const v = simView(d);
-    body = '<div style="overflow-x:auto"><table class="t"><thead><tr>' + v.cabecera.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + v.filas.map(q => '<tr>' + q.map((c, i) => '<td>' + (i === 1 ? '<b>' + esc(c) + '</b>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+    body = (simMedia(v) ? '<p class="sim-media">Velocidad media de todo el líquido <b>' + esc(simMedia(v)) + '</b></p>' : '') + '<div style="overflow-x:auto"><table class="t"><thead><tr>' + v.cabecera.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + v.filas.map(q => '<tr>' + q.map((c, i) => '<td>' + (i === 1 ? '<b>' + esc(c) + '</b>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
       v.avisos.map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
       '<div class="sim-imgs">' + v.imagenes.map(im => '<figure><figcaption>' + esc(im.titulo) + '</figcaption><img loading="lazy" alt="' + esc(im.titulo) + '" src="' + esc(im.url) + '"></figure>').join('') + '</div>' +
       '<p class="hint">' + esc(v.calculo) + '</p>';
@@ -3252,6 +3256,7 @@ async function simPdf(d) {
   const v = simView(d), n = v.cabecera.length;
   const bloques = [{ titulo: 'Informe de simulación CFD' }, { texto: d.nombre + ' · ' + new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) },
     { texto: v.calculo, gris: true },
+    ...(simMedia(v) ? [{ sub: 'Velocidad media de todo el líquido: ' + simMedia(v) }] : []),
     { sub: 'Datos de entrada' }, { tabla: v.entradas, anchos: [0.24, 0.76] },
     { sub: v.titulo }, { tabla: [v.cabecera, ...v.filas], anchos: n === 3 ? [0.5, 0.25, 0.25] : [0.6, 0.4], cabecera: true },
     { tabla: v.extras, anchos: n === 3 ? [0.5, 0.5] : [0.6, 0.4] },
