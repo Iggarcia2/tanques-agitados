@@ -10,10 +10,14 @@ Aplicación web en español, en **un solo archivo HTML** (sin dependencias, sin 
 
 ## Simulación realista (CFD)
 
-El botón «Simulación realista» abre un issue ya completado; al confirmarlo, GitHub Actions
-(`.github/workflows/simulacion.yml`) corre OpenFOAM y publica el resultado en la rama `resultados`,
-de donde lo lee la pestaña «Simulación». Sólo lo puede lanzar el dueño del repositorio.
-**Las medidas y los resultados quedan públicos.**
+La pestaña «Simulación» lanza GitHub Actions (`.github/workflows/simulacion.yml`), que corre OpenFOAM
+y publica el resultado en la rama `resultados`, de donde lo lee la app. **Las medidas y los resultados
+quedan públicos.** Sólo puede lanzarlo quien tenga permiso de escritura en el repositorio.
+
+Para lanzar sin salir de la página se necesita, una sola vez, una clave personal de GitHub
+(*fine-grained*) limitada a este repositorio con el permiso «Actions: Read and write». Queda guardada
+en el navegador. Sin clave, la app abre un issue ya completado para confirmarlo en GitHub (sólo corre
+si lo abre el dueño).
 
 - Alcance: cilindro (fondo plano, cónico, semiesférico o toriesférico) o tanque rectangular; Rushton,
   palas inclinadas o paleta; con o sin bafles; un solo líquido.

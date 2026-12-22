@@ -140,6 +140,11 @@ input[type=checkbox]{accent-color:var(--pri)}
 
 .sim-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .sim-go{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.sim-go input{flex:1 1 220px;min-width:0;min-height:40px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:4px 10px}
+.sim-key{border:1px solid var(--line);border-radius:10px;padding:2px 14px 8px;margin-top:10px}
+.sim-key ol{padding-left:20px;line-height:1.7}
+.sim-key a,#simform .hint a{color:var(--pri2)}
+.linkbtn{background:none;border:0;padding:0;color:var(--pri2);text-decoration:underline;cursor:pointer;font:inherit}
 .sim-go select{min-height:40px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:4px 8px}
 a.btn{text-decoration:none;color:inherit}
 a.btn.acc{color:#fff}
@@ -1093,16 +1098,19 @@ function cfdSupport(cfg) {
 }
 const CFD_REPO = 'Iggarcia2/tanques-agitados';
 const CFD_CAMPOS = { tank: ['shape', 'T', 'L', 'W', 'bottom', 'coneAngle', 'Ht', 'H'], baffles: ['on', 'n', 'w', 'len', 'gap', 'bd'], imp: ['type', 'D', 'nImp', 'spacing', 'rpm', 'dir', 'C', 'W', 'nb', 'theta', 'dh', 't'], fluid: ['rho', 'mu'] };
-function cfdRequest(cfg, calidad, nombre) {
+function cfdPayload(cfg, calidad) {
   const c = {};
   for (const g in CFD_CAMPOS) { c[g] = {}; CFD_CAMPOS[g].forEach(k => { c[g][k] = cfg[g][k]; }); }
   c.fluid.solids = { on: !!cfg.fluid.solids.on }; c.fluid.gas = { on: !!cfg.fluid.gas.on };
+  return JSON.stringify({ calidad, cfg: c });
+}
+function cfdRequest(cfg, calidad, nombre) {
   const body = 'Para lanzar la simulación presione el botón verde de abajo (Create / Submit new issue). No hace falta cambiar nada.\n' +
-    'Los resultados y estas medidas quedan públicos.\n\n```json\n' + JSON.stringify({ calidad, cfg: c }) + '\n```\n';
+    'Los resultados y estas medidas quedan públicos.\n\n```json\n' + cfdPayload(cfg, calidad) + '\n```\n';
   return 'https://github.com/' + CFD_REPO + '/issues/new?title=' + encodeURIComponent('[simulacion] ' + nombre) + '&body=' + encodeURIComponent(body);
 }
 
-Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix, cfdSupport, cfdRequest, CFD_REPO });
+Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix, cfdSupport, cfdPayload, cfdRequest, CFD_REPO });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ====================================================================
@@ -1889,29 +1897,87 @@ function showTab(name) {
 
 /* ====================== simulación CFD ====================== */
 const RAW = 'https://raw.githubusercontent.com/' + M.CFD_REPO + '/resultados/';
-let simQuality = 'rapida', simTimer = null;
+const API = 'https://api.github.com/repos/' + M.CFD_REPO;
+const TOKEN_KEY = 'tanques.github';
+const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Simulaciones+tanques&target_name=' + M.CFD_REPO.split('/')[0] + '&expires_in=365&actions=write';
+let simQuality = 'rapida', simTimer = null, simFormHtml = '', simMsg = null, simBusy = false, simPending = [];
+function simToken(v) {
+  try {
+    if (v === undefined) return localStorage.getItem(TOKEN_KEY) || '';
+    if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY);
+  } catch (e) { /* sin almacenamiento: no se recuerda la clave */ }
+  return v || '';
+}
+function ghApi(path, opts) {
+  const o = Object.assign({ cache: 'no-store' }, opts);
+  o.headers = Object.assign({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + (o.token || simToken()) }, o.headers);
+  delete o.token;
+  return fetch(API + path, o);
+}
 function simName() {
   const c = S.cfg, t = c.tank, fondo = { cone: ' fondo cónico', hemi: ' fondo semiesférico', tori: ' fondo toriesférico' }[t.bottom] || '';
   const tanque = t.shape === 'rect' ? 'rectangular ' + Dw.tr(t.L, 3) + ' × ' + Dw.tr(t.W, 3) + ' m' : 'T ' + Dw.tr(t.T, 3) + ' m' + fondo;
   return IMP[c.imp.type].name.split(' (')[0] + ' D ' + Dw.tr(c.imp.D, 3) + ' m en ' + tanque + ', ' + Dw.tr(c.imp.rpm, 3) + ' rpm';
 }
-function renderSimForm() {
-  const no = M.cfdSupport(S.cfg), fl = S.cfg.fluid, host = $('#simform');
-  const intro = '<p class="note-box">Resuelve las ecuaciones del movimiento del fluido para este tanque y entrega velocidades, zonas lentas, potencia y tiempo de mezcla. Corre en GitHub: puede cerrar la página y ver el resultado después. Sigue siendo un modelo: la superficie es plana (sin vórtice) y el líquido es uno solo.</p>';
-  if (no.length) { host.innerHTML = intro + '<div class="al warn">Esta configuración todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>'; return; }
-  host.innerHTML = intro + '<p><b>Se va a simular:</b> ' + esc(simName()) + '.' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
-    '<div class="sim-go"><label>Calidad <select id="simQ"><option value="rapida">Rápida (malla gruesa)</option><option value="normal">Normal (tarda más)</option></select></label>' +
-    '<a class="btn acc" id="simGo" target="_blank" rel="noopener" href="' + esc(M.cfdRequest(S.cfg, simQuality, simName())) + '">Lanzar simulación ↗</a></div>' +
-    '<p class="hint">Se abre GitHub con el pedido completo: presione el botón verde para confirmarlo. Sólo funciona con la cuenta dueña del repositorio. <b>Los resultados y las medidas quedan públicos.</b></p>';
-  const q = $('#simQ'); q.value = simQuality;
-  q.addEventListener('change', () => { simQuality = q.value; renderSimForm(); });
+function renderSimForm(force) {
+  const no = M.cfdSupport(S.cfg), fl = S.cfg.fluid, host = $('#simform'), token = simToken();
+  let h = '<p class="note-box">Resuelve las ecuaciones del movimiento del fluido para este tanque y entrega velocidades, zonas lentas, potencia y tiempo de mezcla. El cálculo corre en GitHub: puede cerrar la página y ver el resultado después. Sigue siendo un modelo: la superficie es plana (sin vórtice) y el líquido es uno solo.</p>';
+  if (no.length) h += '<div class="al warn">Esta configuración todavía no se puede simular:<br>' + no.map(esc).join('<br>') + '</div>';
+  else {
+    h += '<p><b>Se va a simular:</b> ' + esc(simName()) + '.' + (fl.solids.on || fl.gas.on ? ' <i>Sólo el líquido: los sólidos y el gas no se modelan.</i>' : '') + '</p>' +
+      '<div class="sim-go"><label>Calidad <select id="simQ"><option value="rapida">Rápida (malla gruesa)</option><option value="normal">Normal (tarda más)</option></select></label>' +
+      (token ? '<button type="button" class="btn acc" id="simRun"' + (simBusy ? ' disabled' : '') + '>' + (simBusy ? 'Enviando…' : 'Lanzar simulación') + '</button>' : '') + '</div>' +
+      '<p class="hint"><b>Los resultados y las medidas quedan públicos.</b></p>';
+  }
+  if (simMsg) h += '<div class="al ' + simMsg[0] + '" role="status">' + esc(simMsg[1]) + '</div>';
+  if (token) h += '<p class="hint">Conectado con GitHub en este navegador. <button type="button" class="linkbtn" id="simOut">Borrar la clave</button></p>';
+  else {
+    h += '<div class="sim-key"><h3>Conectar con GitHub (una sola vez)</h3><p class="hint">Así la simulación se lanza desde acá, sin salir de la página.</p><ol>' +
+      '<li><a href="' + esc(TOKEN_URL) + '" target="_blank" rel="noopener">Crear la clave en GitHub ↗</a></li>' +
+      '<li>En «Repository access» elija «Only select repositories» y marque <b>' + esc(M.CFD_REPO.split('/')[1]) + '</b>.</li>' +
+      '<li>Presione «Generate token», cópielo y péguelo acá:</li></ol>' +
+      '<div class="sim-go"><input type="password" id="simTok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Clave de GitHub"><button type="button" class="btn" id="simSave">Guardar</button></div>' +
+      '<p class="hint">La clave queda sólo en este navegador. No la use en una computadora compartida ni se la pase a nadie.</p>' +
+      (no.length ? '' : '<p class="hint">Sin clave: <a href="' + esc(M.cfdRequest(S.cfg, simQuality, simName())) + '" target="_blank" rel="noopener">lanzar confirmando en GitHub ↗</a></p>') + '</div>';
+  }
+  if (h === simFormHtml && !force) return;          // no borrar lo que se está escribiendo
+  simFormHtml = h; host.innerHTML = h;
+  const q = $('#simQ');
+  if (q) { q.value = simQuality; q.addEventListener('change', () => { simQuality = q.value; renderSimForm(); }); }
+  const on = (id, fn) => { const e = $(id); if (e) e.addEventListener('click', fn); };
+  on('#simRun', launchSim);
+  on('#simSave', saveToken);
+  on('#simOut', () => { simToken(null); simMsg = null; simPending = []; renderSimForm(); });
+}
+async function saveToken() {
+  const v = $('#simTok').value.trim();
+  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v)) { simMsg = ['error', 'Eso no parece una clave de GitHub: empieza con «github_pat_».']; renderSimForm(); return; }
+  try {
+    const r = await ghApi('/actions/workflows/simulacion.yml', { token: v });
+    if (!r.ok) { simMsg = ['error', 'GitHub rechazó la clave. Revise que esté bien copiada y que incluya este repositorio.']; renderSimForm(); return; }
+  } catch (e) { simMsg = ['error', 'No se pudo consultar GitHub (¿sin conexión?).']; renderSimForm(); return; }
+  simToken(v); simMsg = simToken() ? ['ok', 'Clave guardada. Ya puede lanzar simulaciones desde acá.'] : ['error', 'Este navegador no permite guardar la clave.'];
+  renderSimForm(); loadSims();
+}
+async function launchSim() {
+  if (simBusy) return;
+  const nombre = simName(), pedido = M.cfdPayload(S.cfg, simQuality);
+  simBusy = true; simMsg = null; renderSimForm();
+  try {
+    const r = await ghApi('/actions/workflows/simulacion.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { pedido, nombre } }) });
+    if (r.ok) { simPending.unshift({ nombre, t: Date.now() }); simMsg = ['ok', 'Simulación enviada. Aparece abajo y la lista se actualiza sola.']; }
+    else if (r.status === 401) simMsg = ['error', 'La clave venció o no es válida. Bórrela y cree una nueva.'];
+    else if (r.status === 403 || r.status === 404) simMsg = ['error', 'La clave no tiene permiso: al crearla hay que marcar este repositorio y dar «Actions: Read and write».'];
+    else simMsg = ['error', 'GitHub no aceptó el pedido (código ' + r.status + ').'];
+  } catch (e) { simMsg = ['error', 'No se pudo enviar (¿sin conexión?).']; }
+  simBusy = false; renderSimForm(); loadSims();
 }
 const SIM_EST = { corriendo: ['En curso', 'warn'], lista: ['Lista', 'ok'], error: ['No terminó', 'error'] };
 const SIM_IMG = { 'velocidad_vertical.png': 'Velocidad, corte vertical', 'velocidad_superior.png': 'Velocidad, vista superior', 'zonas_lentas.png': 'Zonas lentas', 'mezcla_cortes.png': 'Cómo se mezcla la tinta', 'mezcla_curvas.png': 'Tiempo de mezcla' };
 function simCard(d, open) {
   const est = SIM_EST[d.estado] || SIM_EST.error, r = d.resultado, id = /^[a-z0-9-]{1,30}$/.test(d.id) ? d.id : '';
   let body = '';
-  if (d.estado === 'corriendo') body = '<p class="hint">Todavía se está calculando. Puede tardar entre varios minutos y una hora.</p>';
+  if (d.estado === 'corriendo') { const min = Math.round((Date.now() - new Date(d.fecha)) / 60000); body = '<p class="hint">Todavía se está calculando' + (min >= 1 && min < 400 ? ' (empezó hace ' + min + ' min)' : '') + '. Puede tardar entre varios minutos y una hora.</p>'; }
   else if (d.estado !== 'lista' || !r) body = '<div class="al error">' + esc(d.mensaje || 'La simulación no terminó.') + '</div>';
   else {
     let app = null; try { const res = M.compute(mergeCfg(M.defaultConfig(), d.cfg)); if (res.ok) app = res; } catch (e) { app = null; }
@@ -1928,17 +1994,31 @@ function simCard(d, open) {
   }
   return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + '</small></summary>' + body + '</details>';
 }
+async function fetchIndex() {
+  if (simToken()) {                                  // por la API llega al instante; el archivo directo tarda unos minutos
+    const r = await ghApi('/contents/index.json?ref=resultados', { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (r.ok) return r.json();
+    if (r.status === 404) return [];
+  }
+  const r = await fetch(RAW + 'index.json?t=' + Date.now(), { cache: 'no-store' });
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
 async function loadSims() {
   const host = $('#simlist'); clearTimeout(simTimer);
   if (!host.innerHTML) host.innerHTML = '<p class="hint">Buscando…</p>';
-  let data = [];
-  try {
-    const r = await fetch(RAW + 'index.json?t=' + Date.now(), { cache: 'no-store' });
-    if (r.status !== 404) { if (!r.ok) throw new Error(r.status); data = await r.json(); }
-  } catch (e) { host.innerHTML = '<p class="hint">No se pudo consultar la lista (¿sin conexión?). Pruebe «Actualizar».</p>'; return; }
-  const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
-  host.innerHTML = data.length ? data.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') : '<p class="hint">Todavía no hay simulaciones. La lista tarda unos minutos en reflejar un pedido nuevo.</p>';
-  if (document.body.dataset.tab === 'sim' && data.some(d => d.estado === 'corriendo')) simTimer = setTimeout(loadSims, 60000);
+  let data = [], fallo = false;
+  try { data = await fetchIndex(); } catch (e) { fallo = true; }
+  if (!fallo) {
+    // un pedido enviado deja de estar «en cola» cuando ya figura en la lista
+    simPending = simPending.filter(p => Date.now() - p.t < 20 * 60000 && !data.some(d => d.nombre === p.nombre && new Date(d.fecha) > p.t - 120000));
+    const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
+    const cola = simPending.map(p => '<div class="sim-card"><p><span class="sim-st warn">En cola</span> ' + esc(p.nombre) + '</p></div>').join('');
+    host.innerHTML = cola + data.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') ||
+      '<p class="hint">Todavía no hay simulaciones. La lista tarda unos minutos en reflejar un pedido nuevo.</p>';
+  } else host.innerHTML = '<p class="hint">No se pudo consultar la lista (¿sin conexión?). Pruebe «Actualizar».</p>';
+  if (document.body.dataset.tab === 'sim' && (simPending.length || data.some(d => d.estado === 'corriendo'))) simTimer = setTimeout(loadSims, simToken() ? 30000 : 60000);
 }
 
 /* ====================== render principal ====================== */
