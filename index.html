@@ -2682,6 +2682,27 @@ function snapsImage(snaps) {
   return png(c);
 }
 
+/* velocidad media que atraviesa el disco de una hélice, en el sentido en que debe empujar (negativa = pasa al revés) */
+function through(s, U, r) {
+  const a = r.axis, ref = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let e = [ref[1] * a[2] - ref[2] * a[1], ref[2] * a[0] - ref[0] * a[2], ref[0] * a[1] - ref[1] * a[0]];
+  const m = Math.hypot(...e), R = r.D / 2, n = Math.max(4, Math.ceil(r.D / s.dx));
+  e = e.map(v => v / m);
+  const w = [a[1] * e[2] - a[2] * e[1], a[2] * e[0] - a[0] * e[2], a[0] * e[1] - a[1] * e[0]];
+  let sum = 0, count = 0;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const p = ((i + 0.5) / n - 0.5) * r.D, q = ((j + 0.5) / n - 0.5) * r.D;
+    if (p * p + q * q > R * R) continue;
+    const at = [0, 1, 2].map(c => r.pos[c] + p * e[c] + q * w[c]);
+    const x = Math.floor((at[0] - s.x0) / s.dx), y = Math.floor((at[1] - s.y0) / s.dx), z = Math.floor((at[2] - s.z0) / s.dx);
+    if (x < 0 || y < 0 || z < 0 || x >= s.nx || y >= s.ny || z >= s.nz) continue;
+    const id = x + s.nx * (y + s.ny * z);
+    if (s.flags[id]) continue;
+    sum -= U[4 * id] * a[0] + U[4 * id + 1] * a[1] + U[4 * id + 2] * a[2]; count++;      // el chorro sale hacia -eje
+  }
+  return count ? sum / count : null;
+}
+
 /* ---- resultados ---- */
 function results(d, s, U, power, mix, info) {
   let vol = 0, sum = 0, slow = 0, above = 0, max = 0;
@@ -2716,8 +2737,10 @@ function results(d, s, U, power, mix, info) {
     : 'La potencia calculada en el navegador puede alejarse bastante de la real (en las pruebas, +55 % con palas inclinadas y −20 % con Rushton): para elegir el motor use la de las fórmulas.');
   if (cellsD < 24) avisos.push('El agitador mide sólo ' + Math.round(cellsD) + ' celdas: la potencia y el chorro cercano son aproximados.');
   if (d.side) avisos.push('La pala de la hélice es un modelo genérico (plana, con el ancho y el ángulo indicados), no el perfil del fabricante.');
+  const paso = d.side ? d.rotors.map(r => through(s, U, r)) : null;
+  if (paso && paso.some(v => v != null && v <= 0)) avisos.push('Por alguna hélice el agua pasa al revés de como debería empujar: revise ángulos y posición.');
   const out = {
-    mean, power, Np, units, powerEach: power / units, slow: slow / vol, slowLim, above: above / vol, level,
+    paso, mean, power, Np, units, powerEach: power / units, slow: slow / vol, slowLim, above: above / vol, level,
     t95: mix ? mix.t95 : undefined, mixTime: mix ? mix.tiempo : undefined,
     cells: s.n, dx: s.dx, cellsD, revs: info.coarse.revs + info.fine.revs + info.avgRevs, simTime: (info.fine.revs + info.avgRevs) / n,
     stable: info.coarse.stable || info.fine.stable, speed: info.speed, minutos: info.minutos, Re: d.Re, images, avisos, vol3d: L.volume(d, s, U, level)
@@ -2725,7 +2748,7 @@ function results(d, s, U, power, mix, info) {
   return out;
 }
 
-Object.assign(L, { layoutImage, MIN_D, minN, unitAxes, sideUnits, describe, check, plan, cellsFor, run, refine, sliceImage, heat, arrows, color });
+Object.assign(L, { layoutImage, MIN_D, minN, unitAxes, sideUnits, describe, check, plan, cellsFor, run, refine, through, sliceImage, heat, arrows, color });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ---------- vista 3D girable: campo de velocidad reducido y superficie de igual velocidad ---------- */
@@ -3392,6 +3415,10 @@ function localView(d, cfg, side, r) {
     ['Potencia en el eje, total', num(r.power / 1000, ' kW'), '—'], ['Potencia por agitador', num(r.powerEach / 1000, ' kW'), '—']);
   else rows.push(['Número de potencia Np', num(r.Np, ''), app ? num(app.Np.v, '') : '—'], ['Potencia en el eje', num(r.power, ' W'), app ? num(app.P.v, ' W') : '—'],
     ['Volumen en zonas lentas (< 5 % de la punta)', num(100 * r.slow, ' %'), '—']);
+  if (side && r.paso) {
+    const porEje = Math.round(side.props);
+    r.paso.forEach((v, i) => rows.push(['Velocidad a través de la hélice' + (porEje > 1 ? ' ' + (i % porEje + 1) + (i % porEje ? ' (hacia adentro)' : ' (junto a la pared)') : '') + ', agitador ' + (Math.floor(i / porEje) + 1), num(v, ' m/s'), '—']));
+  }
   if (t95) rows.push(['Tiempo de mezcla al 95 %', t95, app && app.mix.valid ? num(app.mix.t95, ' s') : '—']);
   return { titulo: 'Resultados en régimen continuo', entradas: simInputs(cfg, side), cabecera: side ? ['Resultado', 'Simulación'] : ['Resultado', 'Simulación', 'Fórmulas de la app'],
     filas: side ? rows.map(q => q.slice(0, 2)) : rows, extras: [['Número de Reynolds', num(r.Re, '')]], avisos: r.avisos,

@@ -268,6 +268,13 @@ sec('Simulación en el navegador: agitadores de pared y malla');
     }
     ok(m.pos.length > 9000 && off < 0.3 && inward === 0, 'vista 3D: la superficie de una esfera sale con su radio y sus normales (desvío ' + off.toFixed(2) + ')');
   }
+  {
+    const s = { nx: 20, ny: 20, nz: 20, dx: 0.5, x0: -5, y0: -5, z0: 0, flags: new Uint32Array(8000) }, U = new Float32Array(32000);
+    for (let i = 0; i < 8000; i++) { U[4 * i] = 0.3; U[4 * i + 1] = 0.4; }          // todo el líquido va a (0,3; 0,4; 0)
+    const paso = axis => L.through(s, U, { pos: [0, 0, 5], axis, D: 3 });
+    ok(Math.abs(paso([-0.6, -0.8, 0]) - 0.5) < 1e-6 && Math.abs(paso([0.6, 0.8, 0]) + 0.5) < 1e-6 && Math.abs(paso([0, 0, -1])) < 1e-6,
+      'velocidad a través de una hélice: a favor, al revés y de costado');
+  }
   const st = L.setup({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / 80, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes });
   near(st.fluid * st.dx ** 3, Math.PI / 4 * 400 * 6, 0.03, 'volumen de la malla');
   ok(st.stepsPerRev > 100 && st.tau0 > 0.5, 'paso de tiempo razonable');
