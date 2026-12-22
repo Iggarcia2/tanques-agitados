@@ -26,7 +26,7 @@ claves. El resultado queda guardado en ese navegador y se puede descargar en PDF
 - **Método:** Lattice Boltzmann D3Q19 con turbulencia LES (Smagorinsky). El agitador gira dentro de la
   malla. Se resuelve hasta el régimen continuo (el arranque se descarta) y se promedia.
 - **Resultados:** velocidad media, zonas lentas, potencia, cortes en planta a varias alturas, corte
-  vertical, zonas rápidas en 3D y, si se pide, ensayo de mezcla con tinta.
+  vertical, velocidad en 3D girable (con el umbral elegible), zonas rápidas en 3D y, si se pide, ensayo de mezcla con tinta.
 - **Tiempo de cálculo:** rápida (unos 3 min), buena (8), muy fina (20) o extrafina (una hora o más, pide
   una placa de 6 GB o más; si la malla no entra, usa una menor). Con una placa lenta se usa la malla
   mínima y tarda más que lo indicado.

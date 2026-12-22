@@ -163,6 +163,12 @@ a.btn.acc{color:#fff}
 #simform .sim-check input{width:18px;height:18px;min-height:0;flex:none;margin:0}
 .sim-media{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:8px 0;padding:10px 14px;border:1px solid var(--pri);border-radius:10px;background:var(--field)}
 .sim-media b{font-size:1.5rem;color:var(--pri2)}
+.sim-3d:not(:empty){margin:10px 0;border:1px solid var(--edge);border-radius:10px;padding:8px 12px;background:var(--field)}
+.sim-3d canvas{display:block;width:100%;aspect-ratio:1/.62;background:#fff;border-radius:8px;touch-action:none;cursor:grab}
+.sim-3dt{margin:2px 0 8px;font-size:.86rem}
+.sim-3db{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.sim-3dr{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:.86rem}
+.sim-3dr input{flex:1;min-width:180px;accent-color:var(--pri)}
 .sim-plano{display:block;max-width:100%;height:auto;background:#fff;border-radius:8px;margin:10px 0}
 .sim-units input{width:100%;min-width:64px;min-height:34px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:2px 6px}
 .sim-gh{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:6px 12px}
@@ -2692,12 +2698,112 @@ function results(d, s, U, power, mix, info) {
     mean, power, Np, units, powerEach: power / units, slow: slow / vol, slowLim, above: above / vol, level,
     t95: mix ? mix.t95 : undefined, mixTime: mix ? mix.tiempo : undefined,
     cells: s.n, dx: s.dx, cellsD, revs: info.coarse.revs + info.fine.revs + info.avgRevs, simTime: (info.fine.revs + info.avgRevs) / n,
-    stable: info.coarse.stable || info.fine.stable, speed: info.speed, minutos: info.minutos, Re: d.Re, images, avisos
+    stable: info.coarse.stable || info.fine.stable, speed: info.speed, minutos: info.minutos, Re: d.Re, images, avisos, vol3d: L.volume(d, s, U, level)
   };
   return out;
 }
 
 Object.assign(L, { layoutImage, MIN_D, minN, unitAxes, sideUnits, describe, check, plan, cellsFor, run, refine, sliceImage, heat, arrows, color });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---------- vista 3D girable: campo de velocidad reducido y superficie de igual velocidad ---------- */
+(function (root) {
+'use strict';
+const L = root.MixLbm, PI = Math.PI;
+
+/* promedia el campo en bloques (a lo sumo ~128 puntos por lado) y lo guarda en un byte por punto, con un borde en cero */
+function volume(d, s, U, level) {
+  const f = Math.max(1, Math.ceil(Math.max(s.nx, s.ny, s.nz) / 128));
+  const nx = Math.ceil(s.nx / f) + 2, ny = Math.ceil(s.ny / f) + 2, nz = Math.ceil(s.nz / f) + 2;
+  const sum = new Float32Array(nx * ny * nz), cnt = new Uint16Array(nx * ny * nz);
+  for (let k = 0; k < s.nz; k++) for (let j = 0; j < s.ny; j++) for (let i = 0; i < s.nx; i++) {
+    const id = i + s.nx * (j + s.ny * k);
+    if (s.flags[id]) continue;
+    const q = ((i / f) | 0) + 1 + nx * (((j / f) | 0) + 1 + ny * (((k / f) | 0) + 1));
+    sum[q] += U[4 * id + 3]; cnt[q]++;
+  }
+  let max = 0;
+  for (let q = 0; q < sum.length; q++) if (cnt[q]) { sum[q] /= cnt[q]; if (sum[q] > max) max = sum[q]; }
+  max = max || 1;
+  const data = new Uint8Array(sum.length);
+  for (let q = 0; q < sum.length; q++) data[q] = Math.round(255 * sum[q] / max);
+  const step = f * s.dx;
+  return {
+    nx, ny, nz, d: step, x0: s.x0 - step / 2, y0: s.y0 - step / 2, z0: s.z0 - step / 2, max, level, data,
+    tank: { rect: d.rect, Lx: d.Lx, Ly: d.Ly, H: d.H, radios: d.rect ? null : Array.from({ length: 25 }, (x, i) => d.geom.rAt(d.H * i / 24)) },
+    rotors: d.rotors.map(r => ({ pos: r.pos, axis: r.axis, R: r.D / 2 }))
+  };
+}
+
+/* superficie donde la velocidad vale «level» (surface nets): triángulos sueltos con su normal */
+function isoMesh(v, level) {
+  const { nx, ny, nz, data } = v, iso = 255 * level / v.max, at = (i, j, k) => data[i + nx * (j + ny * k)];
+  const cell = new Int32Array(nx * ny * nz).fill(-1), P = [], N = [];
+  const grad = (i, j, k) => [at(Math.min(i + 1, nx - 1), j, k) - at(Math.max(i - 1, 0), j, k), at(i, Math.min(j + 1, ny - 1), k) - at(i, Math.max(j - 1, 0), k), at(i, j, Math.min(k + 1, nz - 1)) - at(i, j, Math.max(k - 1, 0))];
+  const corner = [0, 1, 2, 3, 4, 5, 6, 7].map(c => [c & 1, (c >> 1) & 1, (c >> 2) & 1]);
+  const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const val = new Array(8);
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    let mask = 0;
+    for (let c = 0; c < 8; c++) { val[c] = at(i + corner[c][0], j + corner[c][1], k + corner[c][2]); if (val[c] >= iso) mask |= 1 << c; }
+    if (mask === 0 || mask === 255) continue;
+    let x = 0, y = 0, z = 0, n = 0;
+    for (const [a, b] of edges) {
+      if (((mask >> a) & 1) === ((mask >> b) & 1)) continue;
+      const t = (iso - val[a]) / (val[b] - val[a]);
+      x += corner[a][0] + t * (corner[b][0] - corner[a][0]); y += corner[a][1] + t * (corner[b][1] - corner[a][1]); z += corner[a][2] + t * (corner[b][2] - corner[a][2]); n++;
+    }
+    x /= n; y /= n; z /= n;
+    const g = [0, 0, 0];
+    for (let c = 0; c < 8; c++) {
+      const w = (corner[c][0] ? x : 1 - x) * (corner[c][1] ? y : 1 - y) * (corner[c][2] ? z : 1 - z), q = grad(i + corner[c][0], j + corner[c][1], k + corner[c][2]);
+      g[0] += w * q[0]; g[1] += w * q[1]; g[2] += w * q[2];
+    }
+    const m = Math.hypot(g[0], g[1], g[2]) || 1;
+    cell[i + nx * (j + ny * k)] = P.length / 3;
+    P.push(v.x0 + (i + x) * v.d, v.y0 + (j + y) * v.d, v.z0 + (k + z) * v.d);
+    N.push(-g[0] / m, -g[1] / m, -g[2] / m);
+  }
+  const tri = [], stride = [1, nx, nx * ny];
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const id = i + nx * (j + ny * k), inside = data[id] >= iso, p = [i, j, k];
+    for (let a = 0; a < 3; a++) {
+      const b = (a + 1) % 3, c = (a + 2) % 3;
+      if (!p[b] || !p[c] || inside === (data[id + stride[a]] >= iso)) continue;
+      const q = [cell[id - stride[b] - stride[c]], cell[id - stride[c]], cell[id], cell[id - stride[b]]];
+      if (q.every(x => x >= 0)) tri.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+    }
+  }
+  const pos = new Float32Array(tri.length * 3), nor = new Float32Array(tri.length * 3);
+  tri.forEach((t, n) => { for (let c = 0; c < 3; c++) { pos[3 * n + c] = P[3 * t + c]; nor[3 * n + c] = N[3 * t + c]; } });
+  return { pos, nor };
+}
+
+/* contorno del tanque y de las hélices, como segmentos */
+function outline(v) {
+  const t = v.tank, tank = [], rotors = [], seg = (a, p, q) => a.push(...p, ...q);
+  if (t.rect) {
+    const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [a * t.Lx / 2, b * t.Ly / 2]);
+    c.forEach((p, i) => { const q = c[(i + 1) % 4]; seg(tank, [...p, 0], [...q, 0]); seg(tank, [...p, t.H], [...q, t.H]); seg(tank, [...p, 0], [...p, t.H]); });
+  } else {
+    const n = 72, ring = (R, z) => { for (let i = 0; i < n; i++) seg(tank, [R * Math.cos(i * 2 * PI / n), R * Math.sin(i * 2 * PI / n), z], [R * Math.cos((i + 1) * 2 * PI / n), R * Math.sin((i + 1) * 2 * PI / n), z]); };
+    ring(t.radios[0], 0); ring(t.radios[t.radios.length - 1], t.H);
+    for (let q = 0; q < 4; q++) { const a = q * PI / 2; for (let i = 1; i < t.radios.length; i++) seg(tank, [t.radios[i - 1] * Math.cos(a), t.radios[i - 1] * Math.sin(a), t.H * (i - 1) / (t.radios.length - 1)], [t.radios[i] * Math.cos(a), t.radios[i] * Math.sin(a), t.H * i / (t.radios.length - 1)]); }
+  }
+  for (const r of v.rotors) {
+    const a = r.axis, ref = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let u = [ref[1] * a[2] - ref[2] * a[1], ref[2] * a[0] - ref[0] * a[2], ref[0] * a[1] - ref[1] * a[0]];
+    const m = Math.hypot(...u); u = u.map(x => x / m);
+    const w = [a[1] * u[2] - a[2] * u[1], a[2] * u[0] - a[0] * u[2], a[0] * u[1] - a[1] * u[0]];
+    const p = g => r.pos.map((x, c) => x + r.R * (u[c] * Math.cos(g) + w[c] * Math.sin(g)));
+    for (let i = 0; i < 32; i++) seg(rotors, p(i * PI / 16), p((i + 1) * PI / 16));
+    for (let i = 0; i < 2; i++) seg(rotors, p(i * PI), p(i * PI + PI));
+    seg(rotors, r.pos, r.pos.map((x, c) => x + a[c] * 1.4 * r.R));
+  }
+  return { tank: new Float32Array(tank), rotors: new Float32Array(rotors) };
+}
+
+Object.assign(L, { volume, isoMesh, outline });
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script id="ui">
@@ -3266,7 +3372,7 @@ function localView(d, cfg, side, r) {
   return { titulo: 'Resultados en régimen continuo', entradas: simInputs(cfg, side), cabecera: side ? ['Resultado', 'Simulación'] : ['Resultado', 'Simulación', 'Fórmulas de la app'],
     filas: side ? rows.map(q => q.slice(0, 2)) : rows, extras: [['Número de Reynolds', num(r.Re, '')]], avisos: r.avisos,
     calculo: 'Calculado en el navegador (Lattice Boltzmann), opción «' + r.tiempo + '»: ' + (r.cells / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' millones de celdas de ' + F(100 * r.dx, 2) + ' cm, ' + Math.round(r.revs) + ' vueltas, ' + F(r.minutos, 2) + ' min.',
-    imagenes: r.images };
+    imagenes: r.images, vol3d: r.vol3d };
 }
 function githubView(d) {
   const r = d.resultado, cfg = mergeCfg(M.defaultConfig(), d.cfg), app = formulas(d.cfg), id = /^[a-z0-9-]{1,30}$/.test(d.id) ? d.id : '';
@@ -3296,6 +3402,7 @@ function simCard(d, open) {
     const v = simView(d);
     body = (simMedia(v) ? '<p class="sim-media">Velocidad media de todo el líquido <b>' + esc(simMedia(v)) + '</b></p>' : '') + '<div style="overflow-x:auto"><table class="t"><thead><tr>' + v.cabecera.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + v.filas.map(q => '<tr>' + q.map((c, i) => '<td>' + (i === 1 ? '<b>' + esc(c) + '</b>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
       v.avisos.map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
+      (v.vol3d ? '<div class="sim-3d"></div>' : '') +
       '<div class="sim-imgs">' + v.imagenes.map(im => '<figure><figcaption>' + esc(im.titulo) + '</figcaption><img loading="lazy" alt="' + esc(im.titulo) + '" src="' + esc(im.url) + '"></figure>').join('') + '</div>' +
       '<p class="hint">' + esc(v.calculo) + '</p>';
   }
@@ -3303,6 +3410,78 @@ function simCard(d, open) {
   body += '<div class="sim-acc">' + (id && done ? '<button type="button" class="btn sm" data-pdf="' + id + '">Descargar PDF</button>' : '') +
     (id && terminada ? '<button type="button" class="btn sm sim-del" data-del="' + id + '">Borrar</button>' : '') + '</div>';
   return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + (d.local ? ' · en esta computadora' : ' · en GitHub') + '</small></summary>' + body + '</details>';
+}
+
+/* ---- vista 3D girable (WebGL) ---- */
+const VISTAS = { inclinada: [-0.7, 0.55], arriba: [0, Math.PI / 2], costado: [0, 0] };
+function mount3d(card) {
+  const host = card.querySelector('.sim-3d');
+  if (!host || host.firstChild) return;
+  const d = simData.find(x => x.id === card.dataset.id), v = d && d.view && d.view.vol3d;
+  if (!v) return;
+  const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: true });
+  if (!gl) return;
+  const lv = x => F(x, 2) + ' m/s', lo = v.max * 0.02, hi = v.max * 0.7, first = M.clamp(v.level, lo, hi);
+  host.innerHTML = '<p class="sim-3dt"><b>Velocidad en 3D.</b> Arrastre para girar; rueda del mouse o dos dedos para acercar.</p>' +
+    '<div class="sim-3db"><button type="button" class="btn sm" data-v="inclinada">En perspectiva</button><button type="button" class="btn sm" data-v="arriba">Desde arriba</button><button type="button" class="btn sm" data-v="costado">De costado</button></div>' +
+    '<label class="sim-3dr">Mostrar lo que va a más de <output>' + lv(first) + '</output><input type="range" min="' + lo + '" max="' + hi + '" step="' + (hi - lo) / 200 + '" value="' + first + '"></label>';
+  host.insertBefore(cv, host.querySelector('label'));
+  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, shader(gl.VERTEX_SHADER, 'attribute vec3 p,n; uniform vec3 c,R,U,W,k; varying vec3 vn; void main(){ vec3 q=p-c; vn=n; gl_Position=vec4(dot(q,R)*k.x, dot(q,U)*k.y, dot(q,W)*k.z, 1.0); }'));
+  gl.attachShader(pr, shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform vec3 col,luz; uniform float plano; varying vec3 vn; void main(){ float l = plano>0.5 ? 1.0 : 0.3+0.7*abs(dot(normalize(vn),luz)); gl_FragColor=vec4(col*l,1.0); }'));
+  gl.linkProgram(pr); gl.useProgram(pr);
+  const at = { p: gl.getAttribLocation(pr, 'p'), n: gl.getAttribLocation(pr, 'n') }, un = {};
+  for (const k of ['c', 'R', 'U', 'W', 'k', 'col', 'luz', 'plano']) un[k] = gl.getUniformLocation(pr, k);
+  const buf = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return { b, n: data.length / 3 }; };
+  const lines = MixLbm.outline(v), tank = buf(lines.tank), rotors = buf(lines.rotors);
+  let surf = null, az = VISTAS.inclinada[0], el = VISTAS.inclinada[1], zoom = 1, frame = 0, level = first, dirty = true;
+  const size = Math.hypot(v.tank.Lx, v.tank.Ly, v.tank.H) / 2;
+  const draw = () => {
+    frame = 0;
+    if (dirty) {
+      dirty = false;
+      const m = MixLbm.isoMesh(v, level);
+      if (surf) { gl.deleteBuffer(surf.p.b); gl.deleteBuffer(surf.n.b); }
+      surf = { p: buf(m.pos), n: buf(m.nor) };
+    }
+    const w = Math.round((cv.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1)), h = Math.round(w * 0.62);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    gl.viewport(0, 0, w, h); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+    const R = [Math.cos(az), Math.sin(az), 0], W = [-Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), -Math.sin(el)];
+    const U = [R[1] * W[2] - R[2] * W[1], R[2] * W[0] - R[0] * W[2], R[0] * W[1] - R[1] * W[0]];
+    // el tanque entero tiene que entrar: medio ancho y medio alto que ocupa en esta vista
+    const rh = v.tank.rect ? Math.hypot(v.tank.Lx, v.tank.Ly) / 2 : Math.max(...v.tank.radios), alto = rh * Math.abs(Math.sin(el)) + v.tank.H / 2 * Math.cos(el);
+    const s = zoom * Math.min(0.94 / rh, 0.94 * 0.62 / alto);
+    gl.uniform3f(un.c, 0, 0, v.tank.H / 2); gl.uniform3fv(un.R, R); gl.uniform3fv(un.U, U); gl.uniform3fv(un.W, W);
+    gl.uniform3f(un.k, s, s / 0.62, 0.9 / size / Math.max(1, zoom));
+    const luz = [0, 1, 2].map(i => -W[i] + 0.5 * U[i] - 0.4 * R[i]), m = Math.hypot(...luz);
+    gl.uniform3fv(un.luz, luz.map(x => x / m));
+    const lineas = (obj, col) => { gl.disableVertexAttribArray(at.n); gl.vertexAttrib3f(at.n, 0, 0, 1); gl.bindBuffer(gl.ARRAY_BUFFER, obj.b); gl.enableVertexAttribArray(at.p); gl.vertexAttribPointer(at.p, 3, gl.FLOAT, false, 0, 0); gl.uniform1f(un.plano, 1); gl.uniform3fv(un.col, col); gl.drawArrays(gl.LINES, 0, obj.n); };
+    lineas(tank, [0.35, 0.4, 0.45]);
+    if (surf.p.n) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, surf.p.b); gl.enableVertexAttribArray(at.p); gl.vertexAttribPointer(at.p, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, surf.n.b); gl.enableVertexAttribArray(at.n); gl.vertexAttribPointer(at.n, 3, gl.FLOAT, false, 0, 0);
+      gl.uniform1f(un.plano, 0); gl.uniform3f(un.col, 0.11, 0.58, 0.96); gl.drawArrays(gl.TRIANGLES, 0, surf.p.n);
+    }
+    gl.disable(gl.DEPTH_TEST);                                      // las hélices se ven siempre
+    lineas(rotors, [0.86, 0.15, 0.15]);
+  };
+  const paint = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  const fingers = new Map();
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+  cv.addEventListener('pointermove', e => {
+    const old = fingers.get(e.pointerId); if (!old) return;
+    const other = [...fingers.entries()].find(q => q[0] !== e.pointerId);
+    if (other) { const a = Math.hypot(old[0] - other[1][0], old[1] - other[1][1]), b = Math.hypot(e.clientX - other[1][0], e.clientY - other[1][1]); if (a > 0) zoom = M.clamp(zoom * b / a, 0.5, 6); }
+    else { az -= (e.clientX - old[0]) * 0.01; el = M.clamp(el + (e.clientY - old[1]) * 0.01, -0.2, Math.PI / 2); }
+    fingers.set(e.pointerId, [e.clientX, e.clientY]); paint();
+  });
+  for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => fingers.delete(e.pointerId));
+  cv.addEventListener('wheel', e => { e.preventDefault(); zoom = M.clamp(zoom * Math.exp(-e.deltaY * 0.0012), 0.5, 6); paint(); }, { passive: false });
+  $$('[data-v]', host).forEach(b => b.addEventListener('click', () => { [az, el] = VISTAS[b.dataset.v]; zoom = 1; paint(); }));
+  host.querySelector('input').addEventListener('input', e => { level = +e.target.value; host.querySelector('output').textContent = lv(level); dirty = true; paint(); });
+  paint();
 }
 
 /* ---- informe en PDF ---- */
@@ -3399,6 +3578,8 @@ async function loadSims() {
   const cola = simPending.map(p => '<div class="sim-card"><p><span class="sim-st warn">En cola</span> ' + esc(p.nombre) + '</p></div>').join('');
   host.innerHTML = (cola + simData.map((d, i) => simCard(d, open.size ? open.has(d.id) : i === 0)).join('') || '<p class="hint">Todavía no hay simulaciones.</p>') +
     (fallo ? '<p class="hint">No se pudo consultar las de GitHub (¿sin conexión?).</p>' : '');
+  // la vista 3D se arma sólo en las tarjetas abiertas
+  $$('.sim-card', host).forEach(c => { if (c.open) mount3d(c); c.addEventListener('toggle', () => { if (c.open) mount3d(c); }); });
   if (document.body.dataset.tab === 'sim' && (simPending.length || remote.some(d => d.estado === 'corriendo'))) simTimer = setTimeout(loadSims, simToken() ? 30000 : 90000);
 }
 

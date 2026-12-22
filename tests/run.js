@@ -257,6 +257,17 @@ sec('Simulación en el navegador: agitadores de pared y malla');
     const fina = L.plan(bd, 5e8, 1200, 9e6, false), extra = L.plan(bd, 5e8, 3600, 16e6, false);
     ok(extra.N > fina.N && extra.seconds > fina.seconds && L.cellsFor(bd, extra.N) <= 16e6, 'extrafina: malla más fina que «muy fina», sin pasar la memoria prevista');
   }
+  {
+    const n = 40, data = new Uint8Array(n * n * n);                      // velocidad que decrece desde el centro: la superficie es una esfera
+    for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[i + n * (j + n * k)] = Math.max(0, Math.round(255 - 12 * Math.hypot(i - 20, j - 20, k - 20)));
+    const m = L.isoMesh({ nx: n, ny: n, nz: n, data, max: 1, d: 0.5, x0: -10, y0: -10, z0: -10 }, 135 / 255);
+    let off = 0, inward = 0;
+    for (let i = 0; i < m.pos.length; i += 3) {
+      const r = Math.hypot(m.pos[i], m.pos[i + 1], m.pos[i + 2]);
+      off = Math.max(off, Math.abs(r - 5)); if ((m.pos[i] * m.nor[i] + m.pos[i + 1] * m.nor[i + 1] + m.pos[i + 2] * m.nor[i + 2]) / r < 0.9) inward++;
+    }
+    ok(m.pos.length > 9000 && off < 0.3 && inward === 0, 'vista 3D: la superficie de una esfera sale con su radio y sus normales (desvío ' + off.toFixed(2) + ')');
+  }
   const st = L.setup({ tank: { Lx: d.Lx, Ly: d.Ly, H: d.H, solid: d.solid }, dx: d.T / 80, rotors: d.rotors, rho: d.rho, mu: d.mu, probes: d.probes });
   near(st.fluid * st.dx ** 3, Math.PI / 4 * 400 * 6, 0.03, 'volumen de la malla');
   ok(st.stepsPerRev > 100 && st.tau0 > 0.5, 'paso de tiempo razonable');
