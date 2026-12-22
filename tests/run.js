@@ -139,6 +139,20 @@ sec('Búsqueda del mejor agitador');
   ok(JSON.stringify(c) === JSON.stringify(M.defaultConfig()), 'la búsqueda no modifica la configuración');
 }
 
+sec('Adaptar agitador y bafles al cambiar el tanque');
+{
+  const big = mk(c => { c.tank.T = 37; c.tank.Ht = 10; c.tank.H = 9; c.imp.D = 12.4; c.imp.W = 2.48; c.imp.dh = 1.86; c.imp.C = 3; c.baffles.w = 3.7; c.baffles.len = 9; });
+  const c = JSON.parse(JSON.stringify(big)), prev = Object.assign({}, c.tank); c.tank.shape = 'rect';
+  ok(!M.fitsTank(c) && M.fitToTank(c, prev, true) && M.fitsTank(c), 'cilindro grande → rectangular chico: queda adentro');
+  ok(!M.compute(c).alerts.some(a => /choca con la pared|choca con los bafles/.test(a.text)), 'sin choques después de adaptar');
+  const rect = Object.assign({}, c.tank); c.tank.shape = 'cyl'; M.fitToTank(c, rect, true);
+  near(c.imp.D, 12.4, 1e-2, 'ida y vuelta recupera D'); near(c.baffles.w, 3.7, 1e-2, 'ida y vuelta recupera el ancho de bafle');
+  const thin = mk(); thin.tank.shape = 'rect'; thin.tank.L = 10; thin.tank.W = 0.5; M.fitToTank(thin, M.defaultConfig().tank, true); ok(M.fitsTank(thin), 'rectángulo alargado: entra por el lado corto');
+  const same = mk(), cyl = Object.assign({}, same.tank); same.tank.shape = 'rect'; ok(!M.fitToTank(same, cyl, true) && same.imp.D === 0.67, 'tamaños parecidos: no toca el agitador');
+  const broken = mk(c => { c.tank.shape = 'rect'; c.imp.D = 12.4; }), was = Object.assign({}, broken.tank); broken.tank.shape = 'cyl'; broken.tank.T = 37;
+  M.fitToTank(broken, was, true); ok(broken.imp.D === 12.4, 'diseño ya roto: al volver al cilindro no se agranda');
+}
+
 sec('Textos obligatorios en la interfaz');
 for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
   ok(html.includes(s), 'index.html contiene «' + s + '»');

@@ -91,7 +91,7 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:4px 0}
 .vwrap{border:1px solid var(--line);border-radius:8px;background:#fbfdff;padding:4px;position:relative}
 .vwrap h3{font-size:.8rem;color:var(--mut);font-weight:600;margin:2px 4px}
 .vbox{position:relative;margin:0 auto;max-width:100%}
-.vbox svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:visible}
+.vbox svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:hidden}
 .vbox canvas{position:absolute;pointer-events:none;image-rendering:auto;display:none}
 .vbox.pick{cursor:crosshair;outline:2px dashed var(--acc);outline-offset:-2px}
 .vtools{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.84rem;align-items:center;margin-top:4px}
@@ -412,6 +412,29 @@ function bafflesInfo(cfg, g, H) {
   return { on: true, n: b.n, w: b.w, gap: b.gap, bd: b.bd, len: b.len, cover, areaFrac, fully, rin: g.Rb - b.gap - b.w };
 }
 
+/* ---------- adaptar agitador y bafles cuando cambia el tanque ---------- */
+function fitsTank(cfg, tank) {
+  const g = tankGeom(tank || cfg.tank), im = cfg.imp, b = cfg.baffles, wall = im.type === 'anchor' || im.type === 'ribbon';
+  if (im.D / 2 >= g.Rb) return false;
+  return !b.on || b.n < 1 || (b.gap + b.w < g.Rb && (wall || im.D / 2 <= g.Rb - b.gap - b.w));
+}
+/* prevTank = tanque anterior al cambio. Escala las medidas si ya no entran o, con onJump (cambio de forma),
+   si el tamaño del tanque cambió mucho. Modifica cfg y devuelve true si cambió algo. */
+function fitToTank(cfg, prevTank, onJump) {
+  const g = tankGeom(cfg.tank), im = cfg.imp, b = cfg.baffles, H = Math.min(cfg.tank.H, cfg.tank.Ht);
+  const ratio = g.Teq / tankGeom(prevTank).Teq, jump = onJump && (ratio > 1.5 || ratio < 1 / 1.5);
+  if (!jump && fitsTank(cfg)) return false;
+  let k = fitsTank(cfg, prevTank) ? ratio : 1;   // si ya no entraba antes, las proporciones previas no sirven
+  k = Math.min(k, 0.95 * g.Rb / (im.D / 2 + (b.on && b.n > 0 ? b.gap + b.w : 0)));
+  if (Math.abs(k - 1) < 1e-9) return false;
+  const wall = im.type === 'anchor' || im.type === 'ribbon';
+  for (const p of ['D', 'W', 't', 'dh', 'L', 'spacing']) im[p] = r4(im[p] * k);
+  b.w = r4(b.w * k); b.gap = r4(b.gap * k);
+  if (wall) { im.h = r4(Math.min(im.h, 0.8 * H)); im.C = r4(g.bottomZ(im.D / 2) + 0.02 * g.Teq + im.h / 2); }
+  else { im.C = r4(im.C * k); if (im.C > 0.8 * H || im.C < 0.15 * g.Teq) im.C = r4(Math.min(g.Teq, H) / 3); }   // altura poco razonable → estándar
+  return true;
+}
+
 /* ---------- referencias por tipo de agitador ---------- */
 /* Devuelven { v, st, notes[] } para Np turbulento (bafles completos), Kp laminar y Nq. */
 function refTurb(im, T) {
@@ -545,7 +568,7 @@ function powerAt(cfg, N, ctx) {
 }
 
 root.MixCore = { G, PI, clamp, worst, fnum, lerpTab, linExt, IMP, IMP_ORDER, DT_DEFAULT, FLUIDS, impDefaults, defaultConfig,
-  tankGeom, impGeom, impZ, bafflesInfo, refTurb, refKp, refNq, npAt, powerAt, r3, r4 };
+  tankGeom, impGeom, impZ, bafflesInfo, fitsTank, fitToTank, refTurb, refKp, refNq, npAt, powerAt, r3, r4 };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ====================================================================
@@ -1539,6 +1562,7 @@ function onFieldInput(f, raw) {
 function hooks(p) {
   const c = S.cfg, im = c.imp;
   switch (p) {
+    case 'tank.shape': adaptToTank(Object.assign({}, c.tank, { shape: c.tank.shape === 'rect' ? 'cyl' : 'rect' }), true); break;
     case 'imp.D': im.L = Math.max(0.001, r4((im.D - im.dh) / 2)); break;
     case 'imp.L': im.D = r4(im.dh + 2 * im.L); break;
     case 'imp.dh': if (im.dh >= im.D) im.dh = r4(im.D * 0.9); im.L = Math.max(0.001, r4((im.D - im.dh) / 2)); break;
@@ -1564,6 +1588,12 @@ function hooks(p) {
     default: break;
   }
 }
+function adaptToTank(prevTank, onJump) {
+  if (!M.fitToTank(S.cfg, prevTank, onJump)) return false;
+  toast('Se ajustaron el agitador y los bafles al nuevo tamaño del tanque. Revise D y los bafles.');
+  return true;
+}
+const TANK_DIMS = ['tank.T', 'tank.L', 'tank.W'];
 function applyStdBaffles() {
   const c = S.cfg, T = teqOf(c), H = Math.min(c.tank.H, c.tank.Ht);
   Object.assign(c.baffles, { on: true, n: 4, w: r4(T / 10), len: r4(H), gap: 0, bd: 0 });
@@ -1605,7 +1635,12 @@ function wireInputs() {
   host.addEventListener('change', e => {
     const t = e.target, p = t.getAttribute('data-p'); if (!p) return; const f = ALL_FIELDS.find(x => x.p === p);
     if (t.type === 'checkbox') onFieldInput(f, t.checked); else if (t.tagName === 'SELECT') onFieldInput(f, t.value);
+    else if (TANK_DIMS.includes(p) && S.tankBefore && parseNum(t.value) > 0) {   // recién al terminar de escribir
+      if (adaptToTank(S.tankBefore, false)) { S.mixStale = true; pushHistSoon(); scheduleRender(); syncInputs(); }
+      S.tankBefore = clone(S.cfg.tank);
+    }
   });
+  host.addEventListener('focusin', e => { if (TANK_DIMS.includes(e.target.getAttribute('data-p'))) S.tankBefore = clone(S.cfg.tank); });
   host.addEventListener('focusout', e => { const t = e.target; if (t.getAttribute && t.getAttribute('data-p')) setTimeout(syncInputs, 0); });
   $('#btnUndo').addEventListener('click', undo); $('#btnRedo').addEventListener('click', redo);
   $('#btnReset').addEventListener('click', () => { S.cfg = M.defaultConfig(); afterReplace(); pushHist(); toast('Se restableció el ejemplo de apertura.'); });
