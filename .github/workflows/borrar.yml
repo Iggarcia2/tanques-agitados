@@ -1,0 +1,23 @@
+name: Borrar simulación
+
+# Lo lanza el botón «Borrar» de la app con la clave del dueño (sólo quien puede escribir en el repositorio).
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Identificador de la simulación (por ejemplo r3 o n5)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  borrar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quitar la simulación
+        env:
+          ID: ${{ inputs.id }}
+        run: python3 cfd/pedido.py borrar "$ID"

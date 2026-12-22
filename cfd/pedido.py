@@ -6,6 +6,7 @@ y lo valida caso.leer antes de usarlo. Nunca se ejecuta ni se pega en una orden.
 
   pedido.py leer   salida.json                  (lee PEDIDO_TEXTO y PEDIDO_TITULO del entorno)
   pedido.py estado ID ESTADO pedido.json [carpeta_resultados] [mensaje]
+  pedido.py borrar ID
 """
 import datetime
 import json
@@ -68,10 +69,13 @@ def git(*args, cwd, check=True):
     return subprocess.run(["git", *args], cwd=cwd, check=check, capture_output=True, text=True)
 
 
-def publicar(ident, estado, pedido, resultados=None, mensaje=""):
-    """Guarda el estado (y las imágenes) en la rama de resultados y rehace el índice."""
+def validar_id(ident):
     if not re.match(r"^[a-z0-9-]{1,30}$", ident):
         raise ValueError("identificador inválido")
+
+
+def en_rama(cambiar, mensaje):
+    """Baja la rama de resultados, aplica cambiar(raiz), rehace el índice y sube. Reintenta si hubo otro a la vez."""
     for intento in range(5):
         tmp = Path(tempfile.mkdtemp())
         try:
@@ -88,32 +92,48 @@ def publicar(ident, estado, pedido, resultados=None, mensaje=""):
                 git("config", k, v, cwd=raiz)
             git("config", "user.name", "github-actions[bot]", cwd=raiz)
             git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com", cwd=raiz)
-            carpeta = raiz / "sim" / ident
-            carpeta.mkdir(parents=True, exist_ok=True)
-            previo = json.loads((carpeta / "estado.json").read_text()) if (carpeta / "estado.json").exists() else {}
-            dato = {**previo, "id": ident, "estado": estado, "mensaje": mensaje[:300],
-                    "fecha": previo.get("fecha") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **pedido}
-            if resultados and Path(resultados).is_dir():
-                for f in Path(resultados).iterdir():
-                    if f.suffix == ".png":
-                        shutil.copy(f, carpeta / f.name)
-                r = Path(resultados) / "resultado.json"
-                if r.exists():
-                    dato["resultado"] = json.loads(r.read_text())
-                dato["imagenes"] = sorted(f.name for f in carpeta.glob("*.png"))
-            (carpeta / "estado.json").write_text(json.dumps(dato, indent=1, ensure_ascii=False))
+            cambiar(raiz)
             todos = [json.loads(p.read_text()) for p in raiz.glob("sim/*/estado.json")]
             todos.sort(key=lambda d: d.get("fecha", ""), reverse=True)
             (raiz / "index.json").write_text(json.dumps(todos[:50], ensure_ascii=False))
             (raiz / "README.md").write_text("Resultados de las simulaciones que muestra la app. Se generan solos.\n")
             git("add", "-A", cwd=raiz)
-            git("commit", "-q", "--allow-empty", "-m", f"Simulación {ident}: {estado}", cwd=raiz)
+            git("commit", "-q", "--allow-empty", "-m", mensaje, cwd=raiz)
             if git("push", "-q", "origin", RAMA, cwd=raiz, check=False).returncode == 0:
                 return
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        time.sleep(5 * (intento + 1))                  # otra simulación publicó a la vez: se reintenta
-    raise RuntimeError("No se pudo publicar el resultado.")
+        time.sleep(5 * (intento + 1))
+    raise RuntimeError("No se pudo publicar en la rama de resultados.")
+
+
+def publicar(ident, estado, pedido, resultados=None, mensaje=""):
+    """Guarda el estado (y las imágenes) de una simulación."""
+    validar_id(ident)
+
+    def cambiar(raiz):
+        carpeta = raiz / "sim" / ident
+        carpeta.mkdir(parents=True, exist_ok=True)
+        previo = json.loads((carpeta / "estado.json").read_text()) if (carpeta / "estado.json").exists() else {}
+        dato = {**previo, "id": ident, "estado": estado, "mensaje": mensaje[:300],
+                "fecha": previo.get("fecha") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **pedido}
+        if resultados and Path(resultados).is_dir():
+            for f in Path(resultados).iterdir():
+                if f.suffix == ".png":
+                    shutil.copy(f, carpeta / f.name)
+            r = Path(resultados) / "resultado.json"
+            if r.exists():
+                dato["resultado"] = json.loads(r.read_text())
+            dato["imagenes"] = sorted(f.name for f in carpeta.glob("*.png"))
+        (carpeta / "estado.json").write_text(json.dumps(dato, indent=1, ensure_ascii=False))
+
+    en_rama(cambiar, f"Simulación {ident}: {estado}")
+
+
+def borrar(ident):
+    """Quita una simulación de la lista y sus archivos (la historia de git la conserva)."""
+    validar_id(ident)
+    en_rama(lambda raiz: shutil.rmtree(raiz / "sim" / ident, ignore_errors=True), f"Simulación {ident}: borrada")
 
 
 if __name__ == "__main__":
@@ -129,5 +149,7 @@ if __name__ == "__main__":
         ident, estado, archivo = sys.argv[2:5]
         pedido = json.loads(Path(archivo).read_text()) if Path(archivo).exists() else {"nombre": "Simulación"}
         publicar(ident, estado, pedido, sys.argv[5] if len(sys.argv) > 5 else None, sys.argv[6] if len(sys.argv) > 6 else "")
+    elif sys.argv[1] == "borrar":
+        borrar(sys.argv[2])
     else:
         sys.exit(__doc__)

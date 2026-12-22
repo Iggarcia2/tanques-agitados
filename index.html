@@ -153,6 +153,8 @@ a.btn.acc{color:#fff}
 .sim-card small{color:var(--mut)}
 .sim-st{font-size:.72rem;font-weight:700;border-radius:20px;padding:1px 8px}
 .sim-st.ok{background:var(--okbg);color:#bbf7d0}.sim-st.warn{background:var(--warnbg);color:#fde7b0}.sim-st.error{background:var(--errbg);color:#fecaca}
+.sim-acc{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+.sim-del{margin-left:auto;color:#fecaca;border-color:#7f1d1d}
 .sim-imgs{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:10px}
 .sim-imgs figure{margin:0;min-width:0}
 .sim-imgs figcaption{font-size:.8rem;color:var(--mut);margin-bottom:3px}
@@ -1110,7 +1112,82 @@ function cfdRequest(cfg, calidad, nombre) {
   return 'https://github.com/' + CFD_REPO + '/issues/new?title=' + encodeURIComponent('[simulacion] ' + nombre) + '&body=' + encodeURIComponent(body);
 }
 
-Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix, cfdSupport, cfdPayload, cfdRequest, CFD_REPO });
+/* ---------- PDF mínimo (A4, Helvetica, imágenes JPEG), sin librerías ---------- */
+const PDF_ANSI = { '€': 128, '…': 133, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151 };
+const PDF_CAMBIO = { 'ρ': 'rho', 'μ': 'µ', '≥': '>=', '≤': '<=', '→': '->', '\u2009': ' ', '\u202f': ' ', '\u2212': '-' };
+function pdfClean(s) {
+  const sup = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  return String(s).replace(/[⁻⁰⁴⁵⁶⁷⁸⁹][⁻⁰¹²³⁴⁵⁶⁷⁸⁹]*/g, m => '^' + Array.from(m, c => c === '⁻' ? '-' : sup.indexOf(c)).join(''))
+    .replace(/[^\u0020-\u00ff]/g, c => PDF_CAMBIO[c] !== undefined ? PDF_CAMBIO[c] : PDF_ANSI[c] ? String.fromCharCode(PDF_ANSI[c]) : '?');
+}
+function pdfWidth(s, size) {
+  let w = 0;
+  for (const c of s) w += "ijl.,:;'|!· ".includes(c) ? 0.28 : 'mwMW'.includes(c) ? 0.86 : /[A-ZÁÉÍÓÚÑ]/.test(c) ? 0.68 : /[frt()\[\]-]/.test(c) ? 0.36 : 0.56;
+  return w * size;
+}
+function pdfWrap(s, size, max) {
+  const out = []; let line = '';
+  for (const word of pdfClean(s).split(' ')) {
+    const t = line ? line + ' ' + word : word;
+    if (line && pdfWidth(t, size) > max) { out.push(line); line = word; } else line = t;
+  }
+  out.push(line); return out;
+}
+/* bloques: {titulo} | {sub} | {texto} | {tabla:[[…]], anchos:[…]} | {imagen:{datos,w,h}, leyenda}. Devuelve una cadena de bytes. */
+function pdfBuild(bloques, pie) {
+  const PW = 595.28, PH = 841.89, MG = 42, AN = PW - 2 * MG, pages = [], imgs = [];
+  let ops, y;
+  const page = () => { ops = []; pages.push(ops); y = PH - MG; };
+  const room = h => { if (y - h < MG + 20) page(); };
+  const n2 = v => Math.round(v * 100) / 100;
+  const txt = (s, x, yy, size, bold, gray) => ops.push('BT /F' + (bold ? 2 : 1) + ' ' + size + ' Tf ' + (gray || 0) + ' g ' + n2(x) + ' ' + n2(yy) + ' Td (' + s.replace(/[\\()]/g, '\\$&') + ') Tj ET');
+  const para = (s, size, bold, gray) => pdfWrap(s, size, AN).forEach(l => { room(size * 1.4); y -= size * 1.4; txt(l, MG, y, size, bold, gray); });
+  page();
+  for (const b of bloques) {
+    if (b.titulo) { para(b.titulo, 17, true); y -= 4; }
+    else if (b.sub) { y -= 10; room(70); para(b.sub, 12, true); y -= 4; }
+    else if (b.texto) para(b.texto, 9.5, false, b.gris ? 0.35 : 0);
+    else if (b.tabla) {
+      const widths = b.anchos.map(a => a * AN);
+      b.tabla.forEach((row, ri) => {
+        const bold = ri === 0 && b.cabecera, cells = row.map((c, i) => pdfWrap(c, 9, widths[i] - 8)), h = Math.max(...cells.map(c => c.length)) * 12 + 5;
+        room(h);
+        let x = MG;
+        cells.forEach((lines, i) => { lines.forEach((l, k) => txt(l, x + 3, y - 11 - 12 * k, 9, bold)); x += widths[i]; });
+        y -= h;
+        ops.push('0.8 G 0.5 w ' + MG + ' ' + n2(y) + ' m ' + n2(MG + AN) + ' ' + n2(y) + ' l S');
+      });
+    } else if (b.imagen) {
+      const im = b.imagen, k = Math.min(AN / im.w, 300 / im.h), w = im.w * k, h = im.h * k;
+      room(h + 26);
+      if (b.leyenda) { y -= 18; txt(pdfClean(b.leyenda), MG, y, 10, true); y -= 5; }
+      imgs.push(im); y -= h;
+      ops.push('q ' + n2(w) + ' 0 0 ' + n2(h) + ' ' + n2(MG + (AN - w) / 2) + ' ' + n2(y) + ' cm /Im' + imgs.length + ' Do Q');
+      y -= 6;
+    }
+  }
+  pages.forEach((p, i) => { ops = p; txt(pdfClean((pie || '') + '  ·  Página ' + (i + 1) + ' de ' + pages.length), MG, 24, 7.5, false, 0.4); });
+  // objetos: 1 catálogo, 2 páginas, 3 y 4 fuentes, luego imágenes, luego (página, contenido) por hoja
+  const objs = [], firstImg = 5, firstPage = firstImg + imgs.length;
+  const stream = (dict, data) => '<< ' + dict + ' /Length ' + data.length + ' >>\nstream\n' + data + '\nendstream';
+  objs.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objs.push('<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.map((p, i) => (firstPage + 2 * i) + ' 0 R').join(' ') + '] >>');
+  ['Helvetica', 'Helvetica-Bold'].forEach(f => objs.push('<< /Type /Font /Subtype /Type1 /BaseFont /' + f + ' /Encoding /WinAnsiEncoding >>'));
+  imgs.forEach(im => objs.push(stream('/Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', im.datos)));
+  const res = '<< /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ' + imgs.map((im, i) => '/Im' + (i + 1) + ' ' + (firstImg + i) + ' 0 R').join(' ') + ' >> >>';
+  pages.forEach((p, i) => {
+    objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW + ' ' + PH + '] /Resources ' + res + ' /Contents ' + (firstPage + 2 * i + 1) + ' 0 R >>');
+    objs.push(stream('', p.join('\n')));
+  });
+  let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
+  const at = objs.map((o, i) => { const pos = out.length; out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return pos; });
+  const xref = out.length;
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + at.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return out;
+}
+
+Object.assign(M, { compute, buildAlerts, SOURCES, summaryText, MOTORS_KW, mixTime, optimize, autoFix, cfdSupport, cfdPayload, cfdRequest, CFD_REPO, pdfBuild });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ====================================================================
@@ -1900,7 +1977,8 @@ const RAW = 'https://raw.githubusercontent.com/' + M.CFD_REPO + '/resultados/';
 const API = 'https://api.github.com/repos/' + M.CFD_REPO;
 const TOKEN_KEY = 'tanques.github';
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Simulaciones+tanques&target_name=' + M.CFD_REPO.split('/')[0] + '&expires_in=365&actions=write';
-let simQuality = 'rapida', simTimer = null, simFormHtml = '', simMsg = null, simBusy = false, simPending = [];
+let simQuality = 'rapida', simTimer = null, simFormHtml = '', simMsg = null, simBusy = false, simPending = [], simData = [];
+const simBorradas = new Map();
 function simToken(v) {
   try {
     if (v === undefined) return localStorage.getItem(TOKEN_KEY) || '';
@@ -1974,26 +2052,90 @@ async function launchSim() {
 }
 const SIM_EST = { corriendo: ['En curso', 'warn'], lista: ['Lista', 'ok'], error: ['No terminó', 'error'] };
 const SIM_IMG = { 'velocidad_vertical.png': 'Velocidad, corte vertical', 'velocidad_superior.png': 'Velocidad, vista superior', 'zonas_lentas.png': 'Zonas lentas', 'mezcla_cortes.png': 'Cómo se mezcla la tinta', 'mezcla_curvas.png': 'Tiempo de mezcla' };
+function simCompare(d) {
+  const r = d.resultado;
+  let app = null; try { const res = M.compute(mergeCfg(M.defaultConfig(), d.cfg)); if (res.ok) app = res; } catch (e) { app = null; }
+  const val = (v, u) => v == null ? '—' : F(v, 3) + u;
+  return [['Número de potencia Np', val(r.Np, ''), app && val(app.Np.v, '')], ['Potencia en el eje', val(r.potencia_W, ' W'), app && val(app.P.v, ' W')],
+    ['Tiempo de mezcla al 95 %', r.t95_s == null ? 'no llegó' : val(r.t95_s, ' s'), app && (app.mix.valid ? val(app.mix.t95, ' s') : 'sin fórmula')],
+    ['Volumen en zonas lentas (< 5 % de la punta)', val(r.zona_lenta * 100, ' %'), '—']].map(q => [q[0], q[1], q[2] || '—']);
+}
+const simImages = d => (d.imagenes || []).filter(f => SIM_IMG[f]).sort((a, b) => Object.keys(SIM_IMG).indexOf(a) - Object.keys(SIM_IMG).indexOf(b));
+const simCalc = r => 'Malla de ' + Math.round(r.celdas / 1000) + ' mil celdas, calidad ' + (r.calidad === 'normal' ? 'normal' : 'rápida') + ', ' + F(r.minutos, 2) + ' min de cálculo.';
 function simCard(d, open) {
   const est = SIM_EST[d.estado] || SIM_EST.error, r = d.resultado, id = /^[a-z0-9-]{1,30}$/.test(d.id) ? d.id : '';
   let body = '';
   if (d.estado === 'corriendo') { const min = Math.round((Date.now() - new Date(d.fecha)) / 60000); body = '<p class="hint">Todavía se está calculando' + (min >= 1 && min < 400 ? ' (empezó hace ' + min + ' min)' : '') + '. Puede tardar entre varios minutos y una hora.</p>'; }
   else if (d.estado !== 'lista' || !r) body = '<div class="al error">' + esc(d.mensaje || 'La simulación no terminó.') + '</div>';
   else {
-    let app = null; try { const res = M.compute(mergeCfg(M.defaultConfig(), d.cfg)); if (res.ok) app = res; } catch (e) { app = null; }
-    const val = (v, u) => v == null ? '—' : F(v, 3) + u;
-    const rows = [['Número de potencia Np', val(r.Np, ''), app && val(app.Np.v, '')], ['Potencia en el eje', val(r.potencia_W, ' W'), app && val(app.P.v, ' W')],
-      ['Tiempo de mezcla al 95 %', r.t95_s == null ? 'no llegó' : val(r.t95_s, ' s'), app && (app.mix.valid ? val(app.mix.t95, ' s') : 'sin fórmula')],
-      ['Volumen en zonas lentas (< 5 % de la punta)', val(r.zona_lenta * 100, ' %'), '—']];
-    body = '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Resultado</th><th>Simulación</th><th>Fórmulas de la app</th></tr></thead><tbody>' + rows.map(q => '<tr><td>' + q[0] + '</td><td><b>' + q[1] + '</b></td><td>' + (q[2] || '—') + '</td></tr>').join('') + '</tbody></table></div>' +
+    body = '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Resultado</th><th>Simulación</th><th>Fórmulas de la app</th></tr></thead><tbody>' + simCompare(d).map(q => '<tr><td>' + esc(q[0]) + '</td><td><b>' + esc(q[1]) + '</b></td><td>' + esc(q[2]) + '</td></tr>').join('') + '</tbody></table></div>' +
       (r.convergido ? '' : '<div class="al warn">El cálculo no terminó de estabilizarse: tome estos números con reserva.</div>') +
       (r.avisos || []).map(a => '<div class="al warn">' + esc(a) + '</div>').join('') +
-      '<div class="sim-imgs">' + (d.imagenes || []).filter(f => SIM_IMG[f]).sort((a, b) => Object.keys(SIM_IMG).indexOf(a) - Object.keys(SIM_IMG).indexOf(b))
-        .map(f => '<figure><figcaption>' + SIM_IMG[f] + '</figcaption><a href="' + RAW + 'sim/' + id + '/' + f + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + SIM_IMG[f] + '" src="' + RAW + 'sim/' + id + '/' + f + '"></a></figure>').join('') + '</div>' +
-      '<p class="hint">Malla de ' + Math.round(r.celdas / 1000) + ' mil celdas, calidad ' + (r.calidad === 'normal' ? 'normal' : 'rápida') + ', ' + F(r.minutos, 2) + ' min de cálculo.</p>';
+      '<div class="sim-imgs">' + simImages(d).map(f => '<figure><figcaption>' + SIM_IMG[f] + '</figcaption><a href="' + RAW + 'sim/' + id + '/' + f + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + SIM_IMG[f] + '" src="' + RAW + 'sim/' + id + '/' + f + '"></a></figure>').join('') + '</div>' +
+      '<p class="hint">' + esc(simCalc(r)) + '</p>';
   }
+  const terminada = d.estado !== 'corriendo' || Date.now() - new Date(d.fecha) > 6 * 3600e3;    // una en curso se volvería a publicar
+  body += '<div class="sim-acc">' + (id && d.estado === 'lista' && r ? '<button type="button" class="btn sm" data-pdf="' + id + '">Descargar PDF</button>' : '') +
+    (id && terminada ? '<button type="button" class="btn sm sim-del" data-del="' + id + '">Borrar</button>' : '') + '</div>';
   return '<details class="sim-card" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="sim-st ' + est[1] + '">' + est[0] + '</span> ' + esc(d.nombre) + ' <small>' + esc(new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })) + '</small></summary>' + body + '</details>';
 }
+/* ---- informe en PDF ---- */
+function simInputs(cfg) {
+  const t = cfg.tank, b = cfg.baffles, i = cfg.imp, fl = cfg.fluid, m = v => F(v, 4) + ' m';
+  const fondo = { flat: 'plano', tori: 'toriesférico', hemi: 'semiesférico', cone: 'cónico de ' + F(t.coneAngle, 3) + '°' }[t.bottom];
+  return [['Tanque', t.shape === 'rect' ? 'Rectangular de ' + F(t.L, 4) + ' × ' + m(t.W) : 'Cilíndrico, diámetro ' + m(t.T) + ', fondo ' + fondo],
+    ['Nivel de líquido', m(t.H) + ' (altura total del tanque ' + m(t.Ht) + ')'],
+    ['Bafles', b.on && b.n ? b.n + ' de ' + m(b.w) + ' de ancho y ' + m(b.len) + ' de largo, separados ' + m(b.gap) + ' de la pared' : 'Sin bafles'],
+    ['Agitador', IMP[i.type].name + ', diámetro ' + m(i.D)],
+    ['Palas', i.nb + ', de ' + m(i.W) + ' de ancho' + (i.type === 'pbt' ? ', inclinadas ' + F(i.theta, 3) + '°' : '')],
+    ['Impulsores', i.nImp + ', el primero a ' + m(i.C) + ' del fondo' + (i.nImp > 1 ? ', separados ' + m(i.spacing) : '')],
+    ['Velocidad', F(i.rpm, 4) + ' rpm'],
+    ['Líquido', 'Densidad ' + F(fl.rho, 4) + ' kg/m³, viscosidad ' + F(fl.mu * 1000, 4) + ' mPa·s']];
+}
+async function simJpeg(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error(r.status);
+  const bmp = await createImageBitmap(await r.blob()), c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d'); g.fillStyle = '#0b1016'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
+  return { datos: atob(c.toDataURL('image/jpeg', 0.92).split(',')[1]), w: c.width, h: c.height };
+}
+async function simPdf(d) {
+  const r = d.resultado, cfg = mergeCfg(M.defaultConfig(), d.cfg), v = (x, u) => x == null ? '—' : F(x, 3) + u;
+  const bloques = [{ titulo: 'Simulación CFD de tanque agitado' }, { texto: d.nombre + ' · ' + new Date(d.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) },
+    { texto: simCalc(r) + ' OpenFOAM: flujo estacionario con referencia rotante y trazador para la mezcla.', gris: true },
+    { sub: 'Datos de entrada' }, { tabla: simInputs(cfg), anchos: [0.24, 0.76] },
+    { sub: 'Resultados' }, { tabla: [['Resultado', 'Simulación', 'Fórmulas de la app'], ...simCompare(d)], anchos: [0.5, 0.25, 0.25], cabecera: true },
+    { tabla: [['Torque en el eje', v(r.par_Nm, ' N·m')], ['Velocidad media en el tanque', v(r.velocidad_media_ms, ' m/s')], ['Número de Reynolds', v(r.Re, '')]], anchos: [0.5, 0.5] },
+    ...(r.convergido ? [] : [{ texto: 'Atención: el cálculo no terminó de estabilizarse; tome estos números con reserva.' }]),
+    ...(r.avisos || []).map(a => ({ texto: 'Aviso: ' + a })),
+    { texto: 'La superficie se considera plana (sin vórtice) y el líquido es uno solo (sin sólidos ni gas).', gris: true }];
+  for (const f of simImages(d)) bloques.push({ imagen: await simJpeg(RAW + 'sim/' + d.id + '/' + f), leyenda: SIM_IMG[f] });
+  const pdf = M.pdfBuild(bloques, 'Predimensionamiento: no reemplaza la verificación del fabricante ni de un especialista');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, c => c.charCodeAt(0))], { type: 'application/pdf' }));
+  a.download = 'simulacion-' + (d.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || d.id) + '.pdf';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function simDelete(d, btn) {
+  if (!simToken()) { alert('Para borrar hace falta conectar con GitHub: cargue la clave en «Conectar con GitHub», arriba.'); return; }
+  if (!confirm('¿Borrar la simulación «' + d.nombre + '»?\nDeja de verse en la app y no se puede recuperar desde acá.')) return;
+  btn.disabled = true; btn.textContent = 'Borrando…';
+  let error = '';
+  try {
+    const r = await ghApi('/actions/workflows/borrar.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { id: d.id } }) });
+    if (!r.ok) error = r.status === 401 ? 'La clave venció o no es válida.' : 'GitHub no aceptó el pedido (código ' + r.status + ').';
+  } catch (e) { error = 'No se pudo enviar (¿sin conexión?).'; }
+  if (error) { alert(error); btn.disabled = false; btn.textContent = 'Borrar'; return; }
+  simBorradas.set(d.id, Date.now()); loadSims();
+}
+function simClick(e) {
+  const btn = e.target.closest('[data-pdf],[data-del]'); if (!btn) return;
+  const d = simData.find(x => x.id === (btn.dataset.pdf || btn.dataset.del)); if (!d) return;
+  if (btn.dataset.del) { simDelete(d, btn); return; }
+  btn.disabled = true; btn.textContent = 'Armando el PDF…';
+  simPdf(d).catch(() => alert('No se pudo armar el PDF. Revise la conexión y pruebe de nuevo.')).then(() => { btn.disabled = false; btn.textContent = 'Descargar PDF'; });
+}
+
 async function fetchIndex() {
   // La API entrega la lista al día; el archivo directo queda en caché unos 5 min y se usa sólo si la API falla.
   try {
@@ -2013,6 +2155,9 @@ async function loadSims() {
   let data = [], fallo = false;
   try { data = await fetchIndex(); } catch (e) { fallo = true; }
   if (!fallo) {
+    // lo recién borrado se oculta mientras GitHub actualiza la lista
+    data = data.filter(d => !(Date.now() - (simBorradas.get(d.id) || 0) < 5 * 60000));
+    simData = data;
     // un pedido enviado deja de estar «en cola» cuando ya figura en la lista
     simPending = simPending.filter(p => Date.now() - p.t < 20 * 60000 && !data.some(d => d.nombre === p.nombre && new Date(d.fecha) > p.t - 120000));
     const open = new Set($$('.sim-card[open]', host).map(e => e.dataset.id));
@@ -2586,6 +2731,7 @@ function init() {
   });
   $('#btnSim').addEventListener('click', () => { showTab('sim'); $('#simpanel').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }); });
   $('#simReload').addEventListener('click', loadSims);
+  $('#simlist').addEventListener('click', simClick);
   $('#sumbar').addEventListener('click', e => { if (e.target.closest('[data-al]')) { showTab('diseno'); $('#alerts').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }); } });
   showTab('diseno');
   place(); if (mq.addEventListener) mq.addEventListener('change', place);

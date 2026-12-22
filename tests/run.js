@@ -199,6 +199,18 @@ sec('Adaptar agitador y bafles al cambiar el tanque');
   M.fitToTank(broken, was, true); ok(broken.imp.D === 12.4, 'diseño ya roto: al volver al cilindro no se agranda');
 }
 
+sec('Informe en PDF');
+{
+  const pdf = M.pdfBuild([{ titulo: 'Simulación (prueba) \\ μ ρ 10⁵ m³ —' }, { tabla: Array.from({ length: 90 }, (x, i) => ['fila ' + i, 'un texto largo '.repeat(8)]), anchos: [0.3, 0.7] },
+    { imagen: { datos: '\xff\xd8\xff\xd9', w: 800, h: 600 }, leyenda: 'Figura' }], 'pie');
+  ok(pdf.startsWith('%PDF-1.4') && pdf.trimEnd().endsWith('%%EOF'), 'cabecera y final de PDF');
+  ok(/\/Count [2-9]/.test(pdf), 'una tabla larga pasa a más de una hoja');
+  ok(Array.from(pdf).every(c => c.charCodeAt(0) < 256), 'sólo bytes');
+  ok(pdf.includes('(Simulación \\(prueba\\) \\\\ µ rho 10^5 m³ \x97)'), 'acentos, símbolos y paréntesis escritos bien');
+  const xref = +pdf.match(/startxref\n(\d+)/)[1], filas = pdf.slice(xref).split('\n').slice(3).filter(l => / 00000 n /.test(l));
+  ok(pdf.slice(xref, xref + 4) === 'xref' && filas.every((l, i) => pdf.startsWith((i + 1) + ' 0 obj', +l.slice(0, 10))), 'la tabla de referencias apunta a cada objeto');
+}
+
 sec('Textos obligatorios en la interfaz');
 for (const s of ['Inyectar colorante', 'Mezclado completo (99,9 %)', 'Visualización aproximada, no es CFD', 'Esquemático, no es CFD', 'no reemplazan la verificación del fabricante', 'Medidas estándar', 'Estimación fuera de rango', 'Sin correlación disponible', 'x20', 'Copiar resumen', 'Corregir todo', 'Deshacer', 'Restablecer ejemplo', 'Guardar la actual'])
   ok(html.includes(s), 'index.html contiene «' + s + '»');

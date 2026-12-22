@@ -29,6 +29,9 @@ si lo abre el dueño).
 - Correr a mano (requiere Docker, numpy y matplotlib):
   `python3 cfd/correr.py configuracion.json /tmp/trabajo /tmp/salida rapida`
 
+Cada simulación terminada se puede **descargar en PDF** (datos, resultados, imágenes y gráfica de
+mezcla) y **borrar** de la lista (pide la clave; la historia de la rama `resultados` la conserva).
+
 ## Uso rápido
 
 - **Local:** descargá `index.html` y abrilo con el navegador. No necesita servidor.

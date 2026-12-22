@@ -1,5 +1,6 @@
 """Pruebas de la simulación que no necesitan OpenFOAM. Uso: python3 -m unittest discover -s cfd"""
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -70,6 +71,29 @@ class Simulacion(unittest.TestCase):
         self.assertNotIn("rpm", limpio["imp"])
         with self.assertRaises(caso.NoSoportado):
             caso.leer(limpio)
+
+    def test_publica_y_borra_en_la_rama_de_resultados(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            git = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+            git("init", "-q", "--bare", str(d / "origen.git"), cwd=d)
+            git("init", "-q", str(d / "repo"), cwd=d)
+            git("remote", "add", "origin", str(d / "origen.git"), cwd=d / "repo")
+            antes = os.getcwd()
+            os.chdir(d / "repo")
+            try:
+                pedido.publicar("r1", "lista", {"nombre": "uno"})
+                pedido.publicar("r2", "error", {"nombre": "dos"})
+                pedido.borrar("r1")
+                pedido.borrar("no-existe")
+                for malo in ("../x", "A", ""):
+                    with self.assertRaises(ValueError):
+                        pedido.borrar(malo)
+            finally:
+                os.chdir(antes)
+            indice = json.loads(git("show", "resultados:index.json", cwd=d / "origen.git"))
+            self.assertEqual([x["id"] for x in indice], ["r2"])
+            self.assertNotIn("sim/r1/", git("ls-tree", "-r", "--name-only", "resultados", cwd=d / "origen.git"))
 
     def test_arma_el_caso(self):
         with tempfile.TemporaryDirectory() as d:
