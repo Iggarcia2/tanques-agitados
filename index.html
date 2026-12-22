@@ -12,7 +12,7 @@
 :root{
   --bg:#f3f6f9; --panel:#fff; --ink:#18222d; --mut:#5b6b7a; --line:#d5dde5; --pri:#0b4f78; --pri2:#1b78ad; --acc:#e0791a;
   --ok:#1f8a4c; --warn:#a86400; --err:#b3261e; --info:#1b5fa8; --okbg:#e8f5ec; --warnbg:#fff4e0; --errbg:#fdecea; --infobg:#e8f0fb;
-  --r:10px; --fs:15px;
+  --r:10px; --fs:15px; --sum-h:46px; --draw-h:max(320px, calc(100vh - 340px));
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -38,12 +38,27 @@ button,input,select,textarea{font:inherit;color:inherit}
 .layout{display:grid;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
 @media(min-width:1100px){
   .layout{grid-template-columns:minmax(350px,410px) minmax(0,1fr);align-items:start}
-  .col-in{position:sticky;top:52px;max-height:calc(100vh - 62px);overflow:auto;padding-right:4px}
+  .col-in{position:sticky;top:calc(var(--sum-h) + 6px);max-height:calc(100vh - var(--sum-h) - 16px);overflow:auto;padding-right:4px}
 }
 .col-out{display:grid;gap:14px;min-width:0}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-width:0}
 .panel>h2{font-size:1.02rem;margin-bottom:8px;color:var(--pri);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .panel>h2 .tag{font-size:.72rem;font-weight:600;color:#6a4a00;background:#ffe9b8;border-radius:20px;padding:1px 8px}
+
+/* ---- pestañas ---- */
+.tabs{position:sticky;top:var(--sum-h);z-index:19;align-self:start;display:flex;gap:2px;background:var(--bg);border-bottom:2px solid var(--line);min-width:0;overflow-x:auto}
+.tabs button{flex:1 0 auto;border:0;background:none;padding:8px 10px;min-height:42px;cursor:pointer;font-weight:600;font-size:.9rem;color:var(--mut);border-bottom:3px solid transparent;margin-bottom:-2px}
+.tabs button:hover{color:var(--pri)}
+.tabs button[aria-current=true]{color:var(--pri);border-bottom-color:var(--pri)}
+.panel,.alerts{scroll-margin-top:calc(var(--sum-h) + 54px)}
+body[data-tab=mezcla]{--draw-h:max(300px, calc(100vh - 440px))}
+body[data-tab=diseno] #tracer,body[data-tab=diseno] .inj{display:none!important}
+body:not([data-tab=diseno]):not([data-tab=mezcla]) .fab{display:none}
+@media(max-width:1099px){body:not([data-tab=diseno]):not([data-tab=mezcla]) #inputs details.sec{display:none}}
+@media(max-width:480px){.tabs button{padding:8px 3px;font-size:.82rem}}
+details.adv>summary{cursor:pointer;color:var(--pri2);font-size:.86rem;font-weight:600;min-height:32px;display:flex;align-items:center;gap:6px}
+.advbody{display:grid;gap:9px;padding-top:6px}
+.sumbar button.it{cursor:pointer;color:inherit}
 
 /* ---- entradas ---- */
 details.sec{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-bottom:10px}
@@ -200,7 +215,7 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
 .toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#18222d;color:#fff;border-radius:8px;padding:8px 14px;font-size:.86rem;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s}
 .toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-@media print{.col-in,.sumbar,.fab,.vtools,.tools{display:none!important}.layout{display:block}.panel{break-inside:avoid}}
+@media print{[data-tabs][hidden]{display:block!important}.col-in,.sumbar,.tabs,.fab,.vtools,.tools{display:none!important}.layout{display:block}.panel{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -213,8 +228,9 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
 <main class="layout">
   <section id="inputs" class="col-in" aria-label="Datos de entrada"></section>
   <section class="col-out">
-    <div id="alerts" class="alerts" role="status" aria-live="polite"></div>
-    <div class="panel" id="vizpanel">
+    <nav class="tabs" id="tabs" aria-label="Secciones"><button type="button" data-tab="diseno">Diseño</button><button type="button" data-tab="mezcla">Mezcla</button><button type="button" data-tab="optimizar">Optimizar</button><button type="button" data-tab="comparar">Comparar</button><button type="button" data-tab="fuentes">Fuentes</button></nav>
+    <div id="alerts" class="alerts" role="status" aria-live="polite" data-tabs="diseno mezcla"></div>
+    <div class="panel" id="vizpanel" data-tabs="diseno mezcla">
       <h2>Dibujo a escala <span class="tag">Esquemático, no es CFD</span></h2>
       <div class="viz">
         <div class="vwrap"><h3>Vista lateral (corte por el eje)</h3><div id="sideBox" class="vbox"><svg id="svgBelow" role="img" aria-label="Vista lateral del tanque agitado, en corte"></svg><canvas id="tracer"></canvas><svg id="svgAbove" aria-hidden="true"></svg></div></div>
@@ -226,18 +242,18 @@ footer{padding:16px;color:var(--mut);font-size:.8rem;text-align:center}
         <label><input type="checkbox" id="optSpin" checked> Girar agitador</label>
         <span class="legend-note" id="flowNote"></span>
       </div>
-      <div id="mixbar" class="mix" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px"></div>
+      <div id="mixbar" class="mix" data-tabs="mezcla" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px"></div>
     </div>
-    <div class="panel" id="mixpanel">
+    <div class="panel" id="mixpanel" data-tabs="mezcla">
       <h2>Mezcla: curva de homogeneidad y tiempos <span class="tag">Visualización aproximada, no es CFD</span></h2>
       <div id="mixui" class="mix"></div>
     </div>
-    <div class="panel" id="optpanel"><h2>Buscar el mejor agitador</h2><div id="optimizer"></div></div>
-    <div class="panel" id="respanel"><h2>Resultados</h2><div id="results"></div></div>
-    <div class="panel"><h2>Potencia en función de las RPM</h2><div id="chartP"></div></div>
-    <div class="panel"><h2>Guardar y comparar configuraciones</h2><div id="compare"></div></div>
-    <div class="panel" id="srcpanel"><h2>Fuentes y rangos de validez</h2><div id="sources"></div></div>
-    <div class="panel"><h2>Verificación del ejemplo de apertura</h2><div id="selfcheck"></div></div>
+    <div class="panel" id="optpanel" data-tabs="optimizar"><h2>Buscar el mejor agitador</h2><div id="optimizer"></div></div>
+    <div class="panel" id="respanel" data-tabs="diseno"><h2>Resultados</h2><div id="results"></div></div>
+    <div class="panel" data-tabs="diseno"><h2>Potencia en función de las RPM</h2><div id="chartP"></div></div>
+    <div class="panel" data-tabs="comparar"><h2>Guardar y comparar configuraciones</h2><div id="compare"></div></div>
+    <div class="panel" id="srcpanel" data-tabs="fuentes"><h2>Fuentes y rangos de validez</h2><div id="sources"></div></div>
+    <div class="panel" data-tabs="fuentes"><h2>Verificación del ejemplo de apertura</h2><div id="selfcheck"></div></div>
   </section>
 </main>
 <footer>Predimensionamiento: no reemplaza la verificación del fabricante ni de un especialista. · Licencia MIT · Los datos se guardan sólo en su navegador.</footer>
@@ -1394,7 +1410,7 @@ const store = {
   get(k) { try { const v = localStorage.getItem(k); return v == null ? (mem[k] == null ? null : mem[k]) : v; } catch (e) { return mem[k] == null ? null : mem[k]; } },
   set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { /* modo privado o sin permiso: queda en memoria */ } }
 };
-const K_CFG = 'tanqueAgitado.cfg.v1', K_SAVED = 'tanqueAgitado.saved.v1';
+const K_CFG = 'tanqueAgitado.cfg.v1', K_SAVED = 'tanqueAgitado.saved.v1', K_ADV = 'tanqueAgitado.adv.';
 
 /* ---------- estado ---------- */
 const S = { cfg: M.defaultConfig(), res: null, hist: [], hi: -1, saved: [], phase: 0, cmpA: 'cur', cmpB: '', histTimer: null, rafPending: false, sim: null, mixCfgKey: '' };
@@ -1450,29 +1466,29 @@ const SECTIONS = [
     { p: 'baffles.on', t: 'chk', l: 'Con bafles' },
     { p: 'baffles.n', t: 'int', l: 'Cantidad', min: 0, max: 8, vis: c => c.baffles.on },
     { p: 'baffles.w', l: 'Ancho w', u: 'm', pos: true, vis: c => c.baffles.on },
-    { p: 'baffles.len', l: 'Largo (altura) del bafle', u: 'm', pos: true, vis: c => c.baffles.on },
-    { p: 'baffles.gap', l: 'Separación a la pared', u: 'm', min: 0, vis: c => c.baffles.on },
-    { p: 'baffles.bd', l: 'Distancia al fondo', u: 'm', min: 0, vis: c => c.baffles.on },
+    { p: 'baffles.len', adv: true, l: 'Largo (altura) del bafle', u: 'm', pos: true, vis: c => c.baffles.on },
+    { p: 'baffles.gap', adv: true, l: 'Separación a la pared', u: 'm', min: 0, vis: c => c.baffles.on },
+    { p: 'baffles.bd', adv: true, l: 'Distancia al fondo', u: 'm', min: 0, vis: c => c.baffles.on },
     { t: 'btn', id: 'btnStd', l: 'Medidas estándar', help: 'Estándar: 4 bafles, ancho T/10, altura igual al nivel de líquido, sin separación de la pared (algunos diseños dejan ≈ w/6).' }
   ] },
   { id: 'agitador', title: '3 · Agitador', open: true, fields: [
     { t: 'btn', id: 'btnBest', l: 'Buscar el mejor agitador', help: 'Prueba todos los tipos, palas y diámetros con el tanque, los bafles y el fluido actuales.' },
     { p: 'imp.type', t: 'sel', l: 'Tipo', opts: IMP_ORDER.map(k => [k, IMP[k].name]) },
     { p: 'imp.D', l: 'Diámetro D', u: 'm', pos: true, sl: { min: c => 0.05 * teqOf(c), max: c => 0.99 * 2 * M.tankGeom(c.tank).Rb, step: 0.005 }, help: c => 'D/T = ' + Dw.tr(c.imp.D / teqOf(c), 3) },
-    { p: 'imp.L', l: 'Largo de pala L', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon'), help: 'D = dh + 2·L: al cambiar uno, el otro se ajusta.' },
-    { p: 'imp.dh', l: 'Diámetro del cubo dh', u: 'm', min: 0, vis: notTyp('anchor', 'ribbon') },
+    { p: 'imp.L', adv: true, l: 'Largo de pala L', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon'), help: 'D = dh + 2·L: al cambiar uno, el otro se ajusta.' },
+    { p: 'imp.dh', adv: true, l: 'Diámetro del cubo dh', u: 'm', min: 0, vis: notTyp('anchor', 'ribbon') },
     { p: 'imp.nb', t: 'int', l: 'Cantidad de palas / brazos', min: c => nbRange(c)[0], max: c => nbRange(c)[1] },
-    { p: 'imp.W', l: Wlabel, u: 'm', pos: true },
-    { p: 'imp.t', l: 'Espesor de pala', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon') },
-    { p: 'imp.theta', l: 'Ángulo de pala (respecto de la horizontal)', u: '°', min: 5, max: 90, vis: typ('pbt', 'hydro') },
-    { p: 'imp.pitch', l: 'Paso / D', min: 0.2, max: 3, vis: typ('marine', 'ribbon') },
-    { p: 'imp.h', l: 'Altura del agitador', u: 'm', pos: true, vis: typ('anchor', 'ribbon') },
+    { p: 'imp.W', adv: true, l: Wlabel, u: 'm', pos: true },
+    { p: 'imp.t', adv: true, l: 'Espesor de pala', u: 'm', pos: true, vis: notTyp('anchor', 'ribbon') },
+    { p: 'imp.theta', adv: true, l: 'Ángulo de pala (respecto de la horizontal)', u: '°', min: 5, max: 90, vis: typ('pbt', 'hydro') },
+    { p: 'imp.pitch', adv: true, l: 'Paso / D', min: 0.2, max: 3, vis: typ('marine', 'ribbon') },
+    { p: 'imp.h', adv: true, l: 'Altura del agitador', u: 'm', pos: true, vis: typ('anchor', 'ribbon') },
     { p: 'imp.nImp', t: 'int', l: 'Cantidad de impulsores', min: 1, max: 4 },
     { p: 'imp.spacing', l: 'Separación entre impulsores (centro a centro)', u: 'm', pos: true, vis: c => c.imp.nImp > 1 },
     { p: 'imp.C', l: 'Distancia del centro del impulsor inferior al fondo', u: 'm', min: 0, sl: { min: () => 0, max: c => c.tank.Ht, step: 0.01 } },
     { p: 'imp.rpm', l: 'Velocidad', u: 'rpm', pos: true, sl: { min: () => 1, max: c => Math.max(400, Math.ceil(c.imp.rpm / 100) * 100), step: 1 } },
-    { p: 'imp.dir', t: 'sel', l: 'Sentido de giro (visto desde arriba)', opts: [['cw', 'Horario'], ['ccw', 'Antihorario']] },
-    { t: 'note', html: 'Si modifica las palas o acorta los bafles respecto de la geometría de referencia, el efecto sobre Np es una <b>aproximación</b> (se marca en los resultados).' }
+    { p: 'imp.dir', adv: true, t: 'sel', l: 'Sentido de giro (visto desde arriba)', opts: [['cw', 'Horario'], ['ccw', 'Antihorario']] },
+    { t: 'note', adv: true, html: 'Si modifica las palas o acorta los bafles respecto de la geometría de referencia, el efecto sobre Np es una <b>aproximación</b> (se marca en los resultados).' }
   ] },
   { id: 'fluido', title: '4 · Fluido', open: true, fields: [
     { p: 'fluid.preset', t: 'sel', l: 'Fluido tipo (temperatura indicada)', opts: Object.keys(FLUIDS).map(k => [k, FLUIDS[k].label]).concat([['custom', 'Personalizado']]) },
@@ -1526,10 +1542,13 @@ function buildInputs() {
   host.innerHTML = '<div class="tools" style="margin-bottom:10px">' +
     '<button class="btn sm" id="btnUndo" type="button" title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button class="btn sm" id="btnRedo" type="button" title="Rehacer (Ctrl+Y)">↷ Rehacer</button>' +
     '<button class="btn sm" id="btnReset" type="button">Restablecer ejemplo</button><button class="btn sm pri" id="btnCopy" type="button">Copiar resumen</button></div>' +
-    SECTIONS.map(s => '<details class="sec" id="sec_' + s.id + '"' + (s.open ? ' open' : '') + '><summary>' + s.title + '</summary><div class="body">' + s.fields.map(fieldHTML).join('') + '</div></details>').join('');
+    SECTIONS.map(s => '<details class="sec" id="sec_' + s.id + '"' + (s.open ? ' open' : '') + '><summary>' + s.title + '</summary><div class="body">' + s.fields.filter(f => !f.adv).map(fieldHTML).join('') +
+      (s.fields.some(f => f.adv) ? '<details class="adv" id="adv_' + s.id + '"' + (store.get(K_ADV + s.id) === '1' ? ' open' : '') + '><summary>Avanzado</summary><div class="advbody">' + s.fields.filter(f => f.adv).map(fieldHTML).join('') + '</div></details>' : '') +
+      '</div></details>').join('');
+  $$('details.adv', host).forEach(d => d.addEventListener('toggle', () => store.set(K_ADV + d.id.slice(4), d.open ? '1' : '0')));
   for (const f of ALL_FIELDS) { f.el = $('[data-f="' + f.p + '"]'); f.in = $('[data-p="' + f.p + '"]'); f.sp = $('[data-sp="' + f.p + '"]'); }
   const std = $('#btnStd'); if (std) std.addEventListener('click', () => { applyStdBaffles(); });
-  $('#btnBest').addEventListener('click', () => { runSearch(); $('#optpanel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }); });
+  $('#btnBest').addEventListener('click', () => { showTab('optimizar'); runSearch(); $('#optpanel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }); });
 }
 
 /* ---------- lectura / escritura de campos ---------- */
@@ -1621,6 +1640,7 @@ function syncInputs() {
       f.sp.min = mn; f.sp.max = mx; f.sp.step = f.sl.step; f.sp.value = Math.min(Math.max(v, mn), mx);
     }
   }
+  $$('#inputs details.adv').forEach(d => { d.hidden = !$$('[data-f]', d).some(e => !e.hidden); });
   $('#btnUndo').disabled = S.hi <= 0; $('#btnRedo').disabled = S.hi >= S.hist.length - 1;
 }
 function wireInputs() {
@@ -1675,6 +1695,16 @@ const fmtW = w => w == null ? '—' : (w >= 1e4 ? F(w / 1000, 4) + ' kW' : F(w, 
 const fmtT = t => t == null ? '—' : (t >= 3600 ? F(t / 3600, 3) + ' h' : t >= 120 ? F(t / 60, 3) + ' min' : F(t, 3) + ' s');
 const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/* ====================== pestañas ====================== */
+function showTab(name) {
+  if (document.body.dataset.tab === name) return;
+  document.body.dataset.tab = name;
+  $$('[data-tabs]').forEach(e => { e.hidden = !e.dataset.tabs.split(' ').includes(name); });
+  $$('#tabs button').forEach(b => b.setAttribute('aria-current', String(b.dataset.tab === name)));
+  if (name !== 'mezcla' && S.mix.pick) { S.mix.pick = false; pickUI(); }
+  const top = $('.layout').offsetTop - $('#sumbar').offsetHeight; if (window.scrollY > top) window.scrollTo(0, top);
+}
+
 /* ====================== render principal ====================== */
 function scheduleRender() { if (S.rafPending) return; S.rafPending = true; requestAnimationFrame(() => { S.rafPending = false; render(); }); }
 function render() {
@@ -1701,9 +1731,11 @@ function renderSum(res) {
   const stc = s => s === 'ok' ? '' : s === 'none' ? '' : 'warn';
   b.innerHTML = it('V líquido', F(res.V, 3) + ' m³') + it('Re', F(res.Re.v, 3) + ' <small>' + ({ lam: 'laminar', trans: 'transición', turb: 'turbulento' })[res.regime] + '</small>') +
     it('Np', res.Np.v == null ? '—' : F(res.Np.v, 3), stc(res.Np.st)) + it('P eje', fmtW(res.P.v), stc(res.P.st)) +
+    it('Torque', res.torque.v == null ? '—' : F(res.torque.v, 3) + ' N·m', stc(res.torque.st)) +
     it('Motor', res.motor ? (res.motor.std ? Dw.tr(res.motor.std, 3) + ' kW' : '> serie') : '—', stc(res.P.st)) +
     it('t95', res.mix.valid ? fmtT(res.mix.t95) : 'sin correlación', res.mix.valid ? stc(res.mix.st) : '') +
-    it('Alertas', ne + ' err · ' + nw + ' avisos', ne ? 'err' : nw ? 'warn' : '');
+    '<button type="button" class="it ' + (ne ? 'err' : nw ? 'warn' : '') + '" data-al="1" title="Ver las alertas"><small>Alertas</small> <b>' + ne + ' err · ' + nw + ' avisos</b></button>';
+  document.documentElement.style.setProperty('--sum-h', b.offsetHeight + 'px');
 }
 
 /* ====================== dibujo ====================== */
@@ -1712,7 +1744,7 @@ function renderViz(res) {
   const cfg = S.cfg, flow = $('#optFlow').checked, dims = $('#optDims').checked;
   const L = Dw.side(cfg, res, { flow, dims, phase: S.phase, bad: impBad(res) }); S.L = L;
   const box = $('#sideBox'), ratio = L.vbw / L.vbh;
-  box.style.aspectRatio = L.vbw + '/' + L.vbh; box.style.width = 'min(100%, calc(66vh * ' + ratio.toFixed(4) + '))';
+  box.style.aspectRatio = L.vbw + '/' + L.vbh; box.style.width = 'min(100%, calc(var(--draw-h) * ' + ratio.toFixed(4) + '))';
   for (const id of ['#svgBelow', '#svgAbove']) $(id).setAttribute('viewBox', '0 0 ' + L.vbw + ' ' + L.vbh);
   $('#svgBelow').innerHTML = L.below;
   const inj = S.mix.inj ? injMarker(L) : '';
@@ -2137,7 +2169,7 @@ function renderSources(res) {
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a.src'); if (!a) return; e.preventDefault();
   const el = document.getElementById('src-' + a.dataset.src); if (!el) return toast('Esa fuente no está en el catálogo.');
-  const d = el.closest('details'); if (d) d.open = true; el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
+  showTab('fuentes'); const d = el.closest('details'); if (d) d.open = true; el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
   el.style.outline = '3px solid #7bb6e0'; setTimeout(() => { el.style.outline = ''; }, 2200);
 });
 
@@ -2164,7 +2196,7 @@ function renderSelfCheck() {
 /* ====================== copiar resumen ====================== */
 function copySummary() {
   if (!S.res) return; const txt = M.summaryText(S.cfg, S.res);
-  const fallback = () => { $('#sumBox').hidden = false; const t = $('#sumTxt'); t.value = txt; t.focus(); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* sin permiso */ } toast(ok ? 'Resumen copiado.' : 'Seleccione el texto de «Guardar y comparar» y cópielo (Ctrl+C).'); if (!ok) t.scrollIntoView({ block: 'center' }); };
+  const fallback = () => { showTab('comparar'); $('#sumBox').hidden = false; const t = $('#sumTxt'); t.value = txt; t.focus(); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* sin permiso */ } toast(ok ? 'Resumen copiado.' : 'Seleccione el texto de «Guardar y comparar» y cópielo (Ctrl+C).'); if (!ok) t.scrollIntoView({ block: 'center' }); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast('Resumen copiado al portapapeles.'), fallback); else fallback();
 }
 
@@ -2194,13 +2226,17 @@ function init() {
   $('#btnCopy').addEventListener('click', copySummary);
   const mq = window.matchMedia('(max-width: 1099px)'), place = () => {
     const lay = $('.layout'), out = $('.col-out'), al = $('#alerts'), vz = $('#vizpanel');
-    if (mq.matches) { lay.insertBefore(al, $('#inputs')); lay.insertBefore(vz, $('#inputs')); }
-    else { out.insertBefore(vz, out.firstChild); out.insertBefore(al, out.firstChild); }
+    const tb = $('#tabs');
+    if (mq.matches) { for (const e of [tb, al, vz]) lay.insertBefore(e, $('#inputs')); }
+    else { for (const e of [vz, al, tb]) out.insertBefore(e, out.firstChild); }
   };
+  $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
+  $('#sumbar').addEventListener('click', e => { if (e.target.closest('[data-al]')) { showTab('diseno'); $('#alerts').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' }); } });
+  showTab('diseno');
   place(); if (mq.addEventListener) mq.addEventListener('change', place);
   pushHist(); syncInputs(); render();
   requestAnimationFrame(loop);
-  window.__app = { S, M, render, scheduleRender, syncInputs, mixInject, mixClear, undo, redo, copySummary };
+  window.__app = { S, M, showTab, render, scheduleRender, syncInputs, mixInject, mixClear, undo, redo, copySummary };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
